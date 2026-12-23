@@ -198,9 +198,10 @@
     <div class="buttons" style="margin-top:8px">
       <button id="btn-route-csv">ルートをCSVで保存</button>
       <label class="filebtn">CSVから読み込む<input id="route-file" type="file" accept=".csv,text/csv"></label>
+      <button id="btn-route-reset" hidden>用意した内容に戻す</button>
       <button id="btn-route-del">このルートを削除</button>
     </div>
-    <p class="note">地点は地図上で印をドラッグして動かせます。「停止の範囲」は、地点からこの距離（m）の中で止まれば停止とみなす半径です（交差点の中央や、横断歩道の手前で止まる場合を含めて30m程度）。ルートはこの端末のブラウザに保存されます。別の端末で使うときは、CSVで保存して読み込んでください。</p>
+    <p class="note">地点は地図上で印をドラッグして動かせます。「停止の範囲」は、地点からこの距離（m）の中で止まれば停止とみなす半径です（交差点の中央や、横断歩道の手前で止まる場合を含めて30m程度）。「用意したルート」は最初からページに入っていて、どの端末でもすぐに選べます（削除はできません。直した内容はこの端末に保存され、「用意した内容に戻す」で元に戻せます）。自分で登録したルートはこの端末のブラウザに保存されます。別の端末で使うときは、CSVで保存して読み込んでください。</p>
   </section>
 
   <section class="card">
@@ -430,17 +431,38 @@ function say(text) {
 function unlockVoice() { try { if ($("voice").checked) speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) { /* 対応していない端末 */ } }
 
 // ---- ルート（右左折地点の一覧）----
+// 用意したルート（ページに組み込み、CSVを読み込まなくても選べる）。経路は OpenStreetMap の路線データから作成（2026-12-23）
+const PRESET_ROUTES = [
+  { id: "preset-nishi51", name: "西51 札幌駅前→北24条駅", points: [
+      {"name": "交差点1", "turn": "左折", "lat": 43.065784, "lon": 141.352375, "r": 30},
+      {"name": "北5条手稲通（左折）", "turn": "左折", "lat": 43.066967, "lon": 141.352081, "r": 30},
+      {"name": "北5条手稲通→鉄工団地通", "turn": "右折", "lat": 43.064838, "lon": 141.336482, "r": 30},
+      {"name": "鉄工団地通→西16丁目緑道", "turn": "右折", "lat": 43.07171, "lon": 141.331516, "r": 30},
+      {"name": "西16丁目緑道→石山通", "turn": "左折", "lat": 43.074203, "lon": 141.333676, "r": 30},
+      {"name": "新川通→札幌環状線", "turn": "右折", "lat": 43.086958, "lon": 141.326884, "r": 30},
+      {"name": "札幌環状線→西5丁目樽川通", "turn": "右折", "lat": 43.090167, "lon": 141.342981, "r": 30},
+      {"name": "西5丁目樽川通（左折）", "turn": "左折", "lat": 43.089253, "lon": 141.343209, "r": 30}
+  ] },
+];
 const ROUTE_KEY = "gps-routes-v1";
 const RT = { routes: [], cur: null, addMode: false };
 const letter = i => i < 26 ? String.fromCharCode(65 + i) : "Z" + (i - 25);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const curRoute = () => RT.routes.find(r => r.id === RT.cur) || null;
+const presetCopy = pr => ({ id: pr.id, name: pr.name, preset: true, edited: false,
+  points: pr.points.map((p, i) => ({ id: `${pr.id}-${i + 1}`, ...p })) });
 function loadRoutes() {
-  try { RT.routes = JSON.parse(localStorage.getItem(ROUTE_KEY) || "[]"); } catch (e) { RT.routes = []; }
+  let stored = [];
+  try { stored = JSON.parse(localStorage.getItem(ROUTE_KEY) || "[]"); } catch (e) { stored = []; }
+  if (!Array.isArray(stored)) stored = [];
   try { RT.cur = localStorage.getItem(ROUTE_KEY + ":cur"); } catch (e) { RT.cur = null; }
-  if (!Array.isArray(RT.routes)) RT.routes = [];
+  // 用意したルートは、この端末で直していなければ、いつもページに入っている最新の内容を使う
+  const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true } : presetCopy(pr); });
+  RT.routes = presets.concat(stored.filter(r => !r.preset && !PRESET_ROUTES.some(pr => pr.id === r.id)));
   if (!curRoute()) RT.cur = RT.routes[0] ? RT.routes[0].id : null;
 }
+// 用意したルートを直したら印を付ける（この端末では直した内容を使い続ける）
+function touch(rt) { if (rt && rt.preset) rt.edited = true; }
 function saveRoutes() {
   try { localStorage.setItem(ROUTE_KEY, JSON.stringify(RT.routes)); localStorage.setItem(ROUTE_KEY + ":cur", RT.cur || ""); } catch (e) { /* 保存できない環境 */ }
 }
@@ -452,15 +474,20 @@ function ensureRoute() { return curRoute() || createRoute("ルート" + (RT.rout
 function addPoint(lat, lon, turn, name) {
   const rt = ensureRoute();
   rt.points.push({ id: newId(), name: name || "地点" + (rt.points.length + 1), turn: turn || "右折", lat, lon, r: JUDGE.DEFAULT_R });
-  saveRoutes(); renderRoute();
+  touch(rt); saveRoutes(); renderRoute();
 }
 function renderRoute() {
   const sel = $("route-sel");
-  sel.innerHTML = RT.routes.length ? RT.routes.map(r => `<option value="${r.id}"${r.id === RT.cur ? " selected" : ""}>${esc(r.name)}（${r.points.length}地点）</option>`).join("")
-    : '<option value="">（ルートがありません）</option>';
+  const opt = r => `<option value="${r.id}"${r.id === RT.cur ? " selected" : ""}>${esc(r.name)}（${r.points.length}地点${r.edited ? "・この端末で修正" : ""}）</option>`;
+  const pre = RT.routes.filter(r => r.preset), own = RT.routes.filter(r => !r.preset);
+  sel.innerHTML = (pre.length ? `<optgroup label="用意したルート">${pre.map(opt).join("")}</optgroup>` : "")
+    + (own.length ? `<optgroup label="自分で登録したルート">${own.map(opt).join("")}</optgroup>` : "")
+    || '<option value="">（ルートがありません）</option>';
   const rt = curRoute();
   $("route-name").value = rt ? rt.name : "";
-  $("route-name").disabled = !rt; $("btn-route-del").disabled = !rt; $("btn-route-csv").disabled = !rt || !rt.points.length;
+  $("route-name").disabled = !rt; $("btn-route-csv").disabled = !rt || !rt.points.length;
+  $("btn-route-del").disabled = !rt || !!rt.preset;
+  $("btn-route-reset").hidden = !(rt && rt.preset && rt.edited);
   $("points").innerHTML = rt && rt.points.length ? rt.points.map((p, i) => `<tr data-id="${p.id}">
       <td><span class="tag ${p.turn === "右折" ? "r" : "l"}">${letter(i)}</span></td>
       <td class="l"><input class="name" data-k="name" value="${esc(p.name)}" aria-label="地点の名前"></td>
@@ -481,7 +508,7 @@ function drawPoints(fit) {
     L.circle([p.lat, p.lon], { radius: p.r, color: cls === "r" ? "#e8770e" : "#6b7280", weight: 2, dashArray: "4 4", fillOpacity: .06, interactive: false }).addTo(S.pointLayer);
     const m = L.marker([p.lat, p.lon], { draggable: true, icon: L.divIcon({ className: "", html: `<div class="pt-mk ${cls}">${letter(i)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }) })
       .bindTooltip(`${letter(i)} ${esc(p.name)}（${p.turn}）`).addTo(S.pointLayer);
-    m.on("dragend", () => { const ll = m.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; saveRoutes(); renderRoute(); });
+    m.on("dragend", () => { const ll = m.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; touch(rt); saveRoutes(); renderRoute(); });
   });
   if (fit && rt.points.length) S.map.fitBounds(L.latLngBounds(rt.points.map(p => [p.lat, p.lon])).pad(0.3), { maxZoom: 17 });
 }
@@ -489,13 +516,13 @@ function onPointEdit(e) {
   const tr = e.target.closest("tr[data-id]"); if (!tr) return;
   const rt = curRoute(), p = rt && rt.points.find(x => x.id === tr.dataset.id); if (!p) return;
   if (e.type === "click") {
-    if (e.target.dataset.act === "del") { rt.points = rt.points.filter(x => x !== p); saveRoutes(); renderRoute(); }
+    if (e.target.dataset.act === "del") { rt.points = rt.points.filter(x => x !== p); touch(rt); saveRoutes(); renderRoute(); }
     return;
   }
   const k = e.target.dataset.k; if (!k) return;
   if (k === "r") { const v = parseFloat(e.target.value); if (!(v > 0)) return; p.r = v; }
   else p[k] = e.target.value;
-  saveRoutes(); renderRoute();
+  touch(rt); saveRoutes(); renderRoute();
 }
 function setAddMode(on) {
   RT.addMode = on;
@@ -530,6 +557,7 @@ function pointsFromTrack() {
     rt.points.push({ id: newId(), name: "交差点" + (rt.points.length + 1), turn: t.d > 0 ? "右折" : "左折", lat: q.lat, lon: q.lon, r: JUDGE.DEFAULT_R });
     added++;
   });
+  if (added) touch(rt);
   saveRoutes(); renderRoute(); drawPoints(true);
   showMsg(added ? `走った記録から右左折地点を${added}か所追加しました。名前と種類を確認してください。` : "走った記録から、新しい右左折地点は見つかりませんでした。");
 }
@@ -583,7 +611,7 @@ async function loadRouteCsv(file) {
   let last = null;
   byRoute.forEach((pts, name) => {   // 同じ名前のルートは置き換える
     const old = RT.routes.find(x => x.name === name);
-    if (old) { old.points = pts; last = old; } else { last = { id: newId(), name, points: pts }; RT.routes.push(last); }
+    if (old) { old.points = pts; touch(old); last = old; } else { last = { id: newId(), name, points: pts }; RT.routes.push(last); }
   });
   if (last) RT.cur = last.id;
   saveRoutes(); renderRoute(); drawPoints(true);
@@ -774,7 +802,12 @@ $("btn-csv").onclick = saveCsv;
 $("btn-sim").onclick = simulate;
 $("btn-judge-csv").onclick = saveJudgeCsv;
 $("route-sel").onchange = e => { RT.cur = e.target.value; saveRoutes(); renderRoute(); drawPoints(true); };
-$("route-name").onchange = e => { const rt = curRoute(); if (rt && e.target.value.trim()) { rt.name = e.target.value.trim(); saveRoutes(); renderRoute(); } };
+$("route-name").onchange = e => { const rt = curRoute(); if (rt && e.target.value.trim()) { rt.name = e.target.value.trim(); touch(rt); saveRoutes(); renderRoute(); } };
+$("btn-route-reset").onclick = () => {
+  const rt = curRoute(), pr = rt && PRESET_ROUTES.find(x => x.id === rt.id);
+  if (!pr || !confirm(`「${pr.name}」を、用意した内容に戻しますか？（この端末で直した内容は消えます）`)) return;
+  RT.routes[RT.routes.indexOf(rt)] = presetCopy(pr); saveRoutes(); renderRoute(); drawPoints(true);
+};
 $("btn-route-new").onclick = () => { createRoute("ルート" + (RT.routes.length + 1)); renderRoute(); $("route-name").focus(); $("route-name").select(); };
 $("btn-route-del").onclick = () => {
   const rt = curRoute(); if (!rt || !confirm(`ルート「${rt.name}」を削除しますか？`)) return;
