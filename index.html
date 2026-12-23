@@ -10,6 +10,7 @@
   :root {
     --bg: #f4f6f9; --card: #ffffff; --text: #1d2733; --sub: #5b6775; --line: #d8dee6;
     --navy: #17375e; --blue: #2563eb; --green: #15803d; --red: #c62828; --amber: #b45309;
+    --right: #e8770e; --left: #6b7280;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -30,10 +31,12 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
   .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--navy); }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-  button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line);
+  button, .filebtn { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--card); color: var(--text); cursor: pointer; }
   button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: bold; }
+  button.on { background: color-mix(in srgb, var(--right) 18%, var(--card)); border-color: var(--right); font-weight: bold; }
   button:disabled { opacity: .45; cursor: default; }
+  .filebtn input { display: none; }
   .check { list-style: none; margin: 0; padding: 0; }
   .check li { padding: 3px 0; display: flex; gap: 8px; }
   .ok { color: var(--green); font-weight: bold; }
@@ -53,24 +56,45 @@
   dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 13px; }
   dl.facts dt { color: var(--sub); }
   dl.facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-  #map { height: 300px; border-radius: 8px; }
+  #map { height: 320px; border-radius: 8px; }
   #map.off { display: none; }
+  #map.adding { cursor: crosshair; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
   th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: right; white-space: nowrap; }
   th { color: var(--sub); font-weight: normal; }
   td:first-child, th:first-child { text-align: left; }
+  td.l, th.l { text-align: left; }
   .setting { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-  .setting input { width: 70px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px;
+  .setting input[type=number] { width: 70px; }
+  .setting input, .setting select, td input, td select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--card); color: var(--text); }
+  .setting select { max-width: 100%; }
+  td input.name { width: 9em; }
+  td input.num { width: 4.5em; text-align: right; }
+  td button { padding: 4px 8px; font-size: 12px; }
   .note { font-size: 12px; color: var(--sub); margin: 6px 0 0; }
-  ol.howto { margin: 0; padding-left: 20px; font-size: 13px; }
+  ol.howto, ul.howto { margin: 0; padding-left: 20px; font-size: 13px; }
+  .next { font-size: 15px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+  .next b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .banner { margin-top: 8px; padding: 10px; border-radius: 8px; font-size: 18px; font-weight: bold; text-align: center; display: none; }
+  .banner.ok { display: block; background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+  .banner.ng { display: block; background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+  .banner.warn { display: block; background: color-mix(in srgb, var(--amber) 20%, transparent); color: var(--amber); }
+  .res-ok { color: var(--green); font-weight: bold; }
+  .res-ng { color: var(--red); font-weight: bold; }
+  .res-skip { color: var(--sub); }
+  .tag { display: inline-block; min-width: 1.6em; padding: 0 4px; border-radius: 4px; color: #fff; text-align: center; font-weight: bold; }
+  .tag.r { background: var(--right); } .tag.l { background: var(--left); }
+  .pt-mk { width: 24px; height: 24px; border-radius: 5px; color: #fff; font: bold 13px/24px sans-serif; text-align: center;
+    border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .pt-mk.r { background: #e8770e; } .pt-mk.l { background: #6b7280; }
 </style>
 </head>
 <body>
 <header>
   <h1>スマホの位置・速度の検証</h1>
-  <p>スマホのGPSで、位置と速度がどこまで正確に取れるかを確かめるページです</p>
+  <p>スマホのGPSで、位置と速度、右左折地点での停止がどこまで正確に取れるかを確かめるページです</p>
 </header>
 <main>
 
@@ -88,21 +112,40 @@
 
   <section class="card">
     <h2>2. 計測</h2>
+    <div class="setting" style="margin-bottom:10px">
+      <label for="route-sel">判定に使うルート</label>
+      <select id="route-sel"></select>
+    </div>
     <div class="buttons">
       <button id="btn-start" class="primary">計測を開始</button>
       <button id="btn-stop" disabled>停止</button>
-      <button id="btn-csv" disabled>CSVを保存</button>
+      <button id="btn-csv" disabled>記録をCSVで保存</button>
       <button id="btn-sim">模擬データで試す</button>
     </div>
     <div class="setting" style="margin-top:10px">
       <label>停止とみなす速度 <input id="th-speed" type="number" min="0" step="0.5" value="2"> km/h 未満</label>
       <label>継続 <input id="th-sec" type="number" min="0" step="0.5" value="1"> 秒以上</label>
+      <label><input id="voice" type="checkbox" checked> 音声で知らせる</label>
     </div>
     <p class="note">計測中は画面を点けたまま、このページを前面に出しておいてください。ほかのアプリに切り替えると、記録が止まる場合があります。</p>
   </section>
 
   <section class="card">
-    <h2>3. 速度</h2>
+    <h2>3. 右左折地点での停止の判定</h2>
+    <div id="next" class="next">ルートを選んで計測を開始すると、近づいた地点が表示されます</div>
+    <div id="banner" class="banner"></div>
+    <div class="table-wrap" style="margin-top:8px">
+      <table>
+        <thead><tr><th>時刻</th><th class="l">地点</th><th>登録</th><th>実際の動き</th><th>曲がった角度</th><th>停止時間</th><th>最低速度</th><th>結果</th></tr></thead>
+        <tbody id="results"><tr><td colspan="8" style="text-align:left">まだありません</td></tr></tbody>
+      </table>
+    </div>
+    <div class="buttons" style="margin-top:8px"><button id="btn-judge-csv" disabled>判定の結果をCSVで保存</button></div>
+    <p class="note">登録した地点に入るときと出るときの進む向きを比べ、登録どおりに曲がったときだけ判定します。直進や逆向きで通ったときは「対象外」です。停止しないまま曲がり始めた時点で、すぐに知らせます。</p>
+  </section>
+
+  <section class="card">
+    <h2>4. 速度</h2>
     <div class="speeds">
       <div class="big"><div class="label">端末が返す速度（GPS）</div>
         <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
@@ -123,9 +166,10 @@
   </section>
 
   <section class="card">
-    <h2>4. 走った経路と停止した場所</h2>
+    <h2>5. 地図（走った経路・停止した場所・登録した地点）</h2>
     <div id="map"></div>
     <p id="map-off" class="note" style="display:none">地図を読み込めませんでした（通信がない場合など）。計測と記録はそのまま行えます。</p>
+    <p class="note">四角の印が登録した地点です（橙＝右折、灰＝左折）。点線の円が停止とみなす範囲、赤い丸が停止した場所です。</p>
     <div class="table-wrap" style="margin-top:8px">
       <table>
         <thead><tr><th>停止の開始</th><th>停止時間</th><th>緯度</th><th>経度</th><th>誤差</th></tr></thead>
@@ -135,25 +179,51 @@
   </section>
 
   <section class="card">
-    <h2>5. 受信の記録（新しい順・直近20件）</h2>
+    <h2>6. ルートの登録</h2>
+    <div class="setting">
+      <label for="route-name">ルートの名前</label>
+      <input id="route-name" type="text" placeholder="例：〇〇線 上り" style="flex:1; min-width:10em">
+    </div>
+    <div class="buttons" style="margin-top:8px">
+      <button id="btn-route-new">新しいルート</button>
+      <button id="btn-add-mode">地図をタップして地点を追加</button>
+      <button id="btn-from-track" disabled>走った記録から右左折地点を追加</button>
+    </div>
+    <div class="table-wrap" style="margin-top:8px">
+      <table>
+        <thead><tr><th>印</th><th class="l">名前</th><th>種類</th><th>停止の範囲</th><th>緯度・経度</th><th></th></tr></thead>
+        <tbody id="points"></tbody>
+      </table>
+    </div>
+    <div class="buttons" style="margin-top:8px">
+      <button id="btn-route-csv">ルートをCSVで保存</button>
+      <label class="filebtn">CSVから読み込む<input id="route-file" type="file" accept=".csv,text/csv"></label>
+      <button id="btn-route-del">このルートを削除</button>
+    </div>
+    <p class="note">地点は地図上で印をドラッグして動かせます。「停止の範囲」は、地点からこの距離（m）の中で止まれば停止とみなす半径です（交差点の中央や、横断歩道の手前で止まる場合を含めて30m程度）。ルートはこの端末のブラウザに保存されます。別の端末で使うときは、CSVで保存して読み込んでください。</p>
+  </section>
+
+  <section class="card">
+    <h2>7. 受信の記録（新しい順・直近20件）</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>時刻</th><th>誤差m</th><th>GPS速度</th><th>計算(3秒)</th><th>計算(直前)</th><th>間隔s</th></tr></thead>
         <tbody id="log"></tbody>
       </table>
     </div>
-    <p class="note">すべての記録は「CSVを保存」で書き出せます。車の速度計やドラレコの速度と比べてください。</p>
+    <p class="note">すべての記録は「記録をCSVで保存」で書き出せます。車の速度計やドラレコの速度と比べてください。</p>
   </section>
 
   <section class="card">
     <h2>使い方</h2>
     <ol class="howto">
       <li>Androidの「位置情報」をオンにし、Chromeでこのページを開きます（https で開く必要があります）。</li>
-      <li>「計測を開始」を押し、位置情報の利用を「許可」します。屋外で数十秒待つと、誤差が小さくなります。</li>
-      <li>徒歩や車で動き、「端末が返す速度」と「計算した速度」を、車の速度計と比べます。交差点などで一度止まり、停止として記録されるかを確かめます。</li>
-      <li>終わったら「停止」を押し、「CSVを保存」で記録を書き出します。</li>
+      <li>「6. ルートの登録」で右左折地点を登録します。地図をタップして追加するか、一度走ったあとに「走った記録から右左折地点を追加」を押します。右折・左折の種類と名前は表で直せます。</li>
+      <li>「判定に使うルート」を選び、「計測を開始」を押して位置情報の利用を「許可」します。</li>
+      <li>走ると、地点に近づいたときに音声で案内し、曲がり終えたときに停止の有無を表示します。停止しないまま曲がり始めると、その場で知らせます。</li>
+      <li>終わったら「停止」を押し、記録と判定の結果をCSVで保存します。</li>
     </ol>
-    <p class="note">位置の記録はこの端末の中だけにあり、どこにも送信しません。</p>
+    <p class="note">位置の記録とルートはこの端末の中だけにあり、どこにも送信しません。</p>
   </section>
 
 </main>
@@ -165,6 +235,19 @@ const $ = id => document.getElementById(id);
 const S = { rows: [], fixes: [], watchId: null, simTimer: null, startT: null, lastT: null,
   gaps: 0, stopStart: null, stops: [], gpsSpeedSeen: false, wakeLock: null, map: null, line: null, marker: null };
 
+// 右左折地点の判定の決まり
+const JUDGE = {
+  EXTRA_M: 20,     // 判定の範囲＝停止の範囲＋この距離（ここに入ってから出るまでを1回の通過とする）
+  LEAVE_M: 10,     // 判定の範囲からさらにこの距離離れたら、通過を終えたとする（位置のぶれで出入りを繰り返さないように）
+  ANNOUNCE_M: 80,  // この距離まで近づいたら音声で案内する
+  NEAR_M: 150,     // 「次の地点」として表示する距離
+  HEAD_BACK_M: 15, // 進む向きは、今の点と、この距離だけ手前の点から求める
+  TURN_MIN: 35,    // これ未満の向きの変化は直進とみなす（度）
+  UTURN: 150,      // これを超える向きの変化はUターンとみなす（度）
+  WARN_TURN: 45,   // 停止しないまま、登録の向きにこの角度曲がったら、その場で知らせる（度）
+  DEFAULT_R: 30,   // 新しい地点の停止の範囲（m）
+};
+
 // ---- 計算 ----
 const R = 6371008.8;
 function dist(a, b) {
@@ -172,6 +255,13 @@ function dist(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+function bearing(a, b) {
+  const r = Math.PI / 180, dLon = (b.lon - a.lon) * r;
+  const y = Math.sin(dLon) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos(dLon);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const turnDiff = (from, to) => ((to - from + 540) % 360) - 180;   // ＋は右回り（右折）、－は左回り（左折）
 // 直近 win 秒より前の点と、今の点との直線距離から速度を出す（停車中の位置のぶれが積み上がらないように）
 function windowSpeed(fixes, win) {
   const cur = fixes[fixes.length - 1];
@@ -181,10 +271,21 @@ function windowSpeed(fixes, win) {
   }
   return null;
 }
+// 今の進む向き：今の点から m 以上離れた手前の点を探し、そこから今の点への向き（止まっている間は求めない）
+function headingBack(m) {
+  const f = S.fixes, cur = f[f.length - 1];
+  for (let i = f.length - 2; i >= 0; i--) {
+    if (cur.t - f[i].t > 60000) break;
+    if (dist(f[i], cur) >= m) return bearing(f[i], cur);
+  }
+  return null;
+}
 const kmh = v => v == null ? null : v * 3.6;
 const f1 = v => v == null || isNaN(v) ? "" : v.toFixed(1);
 const f6 = v => v.toFixed(6);
 const hms = t => new Date(t).toLocaleTimeString("ja-JP", { hour12: false });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const thresholds = () => ({ speed: parseFloat($("th-speed").value) || 0, sec: parseFloat($("th-sec").value) || 0 });
 
 // ---- 1件の受信 ----
 function onFix(p) {
@@ -205,14 +306,14 @@ function onFix(p) {
 
   // 停止の判定：端末の速度があればそれを使い、なければ計算した速度を使う
   const judge = fix.spd != null ? kmh(fix.spd) : kmh(win);
-  const thSpeed = parseFloat($("th-speed").value) || 0, thSec = parseFloat($("th-sec").value) || 0;
+  const th = thresholds();
   let state = "—";
   if (judge != null) {
-    if (judge < thSpeed) {
+    if (judge < th.speed) {
       if (!S.stopStart) S.stopStart = { t: fix.t, lat: fix.lat, lon: fix.lon, acc: fix.acc };
       const held = (fix.t - S.stopStart.t) / 1000;
-      state = held >= thSec ? "stop" : "slow";
-      if (held >= thSec && !S.stopStart.logged) { S.stopStart.logged = true; S.stops.push(S.stopStart); }
+      state = held >= th.sec ? "stop" : "slow";
+      if (held >= th.sec && !S.stopStart.logged) { S.stopStart.logged = true; S.stops.push(S.stopStart); }
       if (S.stopStart.logged) S.stopStart.dur = held;
     } else {
       S.stopStart = null; state = "move";
@@ -223,6 +324,7 @@ function onFix(p) {
     lat: fix.lat, lon: fix.lon, acc: fix.acc, alt: fix.alt, hdg: fix.hdg,
     gps: kmh(fix.spd), win: kmh(win), inst: kmh(inst), dt, state };
   S.rows.push(row);
+  judgeFix(fix, judge);
   render(row, fix);
 }
 
@@ -232,6 +334,260 @@ function onError(e) {
     3: "位置の受信に時間がかかっています。屋外で少し待ってください。" }[e.code] || e.message;
   showMsg(m);
   if (e.code === 1) mark("c-perm", false);
+}
+
+// ---- 右左折地点での停止の判定 ----
+const J = { passes: {}, results: [], bannerTimer: null };
+function judgeFix(fix, spdKmh) {
+  const rt = curRoute();
+  if (!rt || !rt.points.length) { showNext(null, rt); return; }
+  const th = thresholds();
+  const hdgNow = headingBack(JUDGE.HEAD_BACK_M);
+  let nearest = null;
+  rt.points.forEach((p, idx) => {
+    const d = dist(fix, p), zone = p.r + JUDGE.EXTRA_M;
+    const ps = J.passes[p.id] || (J.passes[p.id] = { state: "far", lastD: null, announced: false });
+    if (d < JUDGE.NEAR_M && (!nearest || d < nearest.d)) nearest = { p, idx, d };
+
+    // 近づいたら一度だけ音声で案内する（地点に向かって進んでいるときだけ）
+    if (!ps.announced && ps.state === "far" && d < JUDGE.ANNOUNCE_M && ps.lastD != null && d < ps.lastD
+        && hdgNow != null && Math.abs(turnDiff(hdgNow, bearing(fix, p))) < 45) {
+      ps.announced = true;
+      say(`この先、${p.turn}です。一時停止をお願いします`);
+    }
+    if (ps.state === "far" && d < zone) {
+      Object.assign(ps, { state: "in", entryHdg: hdgNow, enterT: fix.t, runStart: null, maxRun: 0,
+        minSpd: null, minD: d, warned: false, stopAfterWarn: false });
+    }
+    if (ps.state === "in") {
+      ps.minD = Math.min(ps.minD, d);
+      if (ps.entryHdg == null) ps.entryHdg = hdgNow;   // 入ったときに向きが分からなければ、分かった時点の向きを使う
+      if (spdKmh != null) ps.minSpd = ps.minSpd == null ? spdKmh : Math.min(ps.minSpd, spdKmh);
+      // 停止の範囲の中で、停止とみなす速度未満が続いた時間
+      if (d <= p.r && spdKmh != null && spdKmh < th.speed) {
+        if (ps.runStart == null) ps.runStart = fix.t;
+        const run = (fix.t - ps.runStart) / 1000;
+        if (run > ps.maxRun) { ps.maxRun = run; if (ps.warned && run >= th.sec) ps.stopAfterWarn = true; }
+      } else ps.runStart = null;
+      // 停止しないまま、登録の向きに曲がり始めたら、その場で知らせる
+      const turned = ps.entryHdg != null && hdgNow != null ? turnDiff(ps.entryHdg, hdgNow) : 0;
+      const want = p.turn === "右折" ? 1 : -1;
+      if (!ps.warned && ps.maxRun < th.sec && turned * want >= JUDGE.WARN_TURN) {
+        ps.warned = true;
+        flash("warn", `${letter(idx)} ${p.name}：停止しないまま${p.turn}を始めました`);
+        say("停止を確認できません");
+      }
+      if (d > zone + JUDGE.LEAVE_M) finishPass(p, idx, ps, hdgNow, th);
+    }
+    ps.lastD = d;
+    if (ps.state === "far" && d > JUDGE.NEAR_M) ps.announced = false;
+  });
+  showNext(nearest, rt);
+}
+function finishPass(p, idx, ps, hdgNow, th) {
+  const turned = ps.entryHdg != null && hdgNow != null ? turnDiff(ps.entryHdg, hdgNow) : null;
+  const move = turned == null ? "不明" : Math.abs(turned) < JUDGE.TURN_MIN ? "直進"
+    : Math.abs(turned) > JUDGE.UTURN ? "Uターン" : turned > 0 ? "右折" : "左折";
+  const target = move === p.turn;
+  const stopped = ps.maxRun >= th.sec;
+  const result = !target ? "対象外" : stopped ? (ps.stopAfterWarn ? "停止あり（曲がり始めた後）" : "停止あり") : "停止なし";
+  J.results.push({ t: ps.enterT, idx, name: p.name, turn: p.turn, move, turned, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, result });
+  renderResults();
+  if (target) {
+    flash(stopped ? "ok" : "ng", `${letter(idx)} ${p.name}（${p.turn}）：${result}`);
+    if (stopped) say("停止を確認しました");
+    else if (!ps.warned) say("停止を確認できませんでした");
+  }
+  ps.state = "far";
+}
+function showNext(n, rt) {
+  const el = $("next");
+  if (!rt || !rt.points.length) { el.textContent = "判定に使うルートに、地点が登録されていません（「6. ルートの登録」で追加してください）"; return; }
+  if (!n) { el.textContent = `${JUDGE.NEAR_M}m以内に登録した地点はありません`; return; }
+  const ps = J.passes[n.p.id];
+  el.innerHTML = `${ps && ps.state === "in" ? "判定中" : "次の地点"}：<span class="tag ${n.p.turn === "右折" ? "r" : "l"}">${letter(n.idx)}</span> ${esc(n.p.name)}（${n.p.turn}）まで <b>${n.d.toFixed(0)}</b> m`;
+}
+function flash(kind, text) {
+  const b = $("banner"); b.className = "banner " + kind; b.textContent = text;
+  clearTimeout(J.bannerTimer); J.bannerTimer = setTimeout(() => { b.className = "banner"; }, 8000);
+}
+function renderResults() {
+  $("btn-judge-csv").disabled = !J.results.length;
+  if (!J.results.length) { $("results").innerHTML = '<tr><td colspan="8" style="text-align:left">まだありません</td></tr>'; return; }
+  $("results").innerHTML = J.results.slice().reverse().map(r => {
+    const cls = r.result.startsWith("停止あり") ? "res-ok" : r.result === "停止なし" ? "res-ng" : "res-skip";
+    return `<tr><td>${hms(r.t)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td><td>${r.move}</td>` +
+      `<td>${r.turned == null ? "" : (r.turned > 0 ? "右" : "左") + Math.abs(r.turned).toFixed(0) + "°"}</td>` +
+      `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td class="${cls}">${r.result}</td></tr>`;
+  }).join("");
+}
+function say(text) {
+  if (!$("voice").checked || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text); u.lang = "ja-JP"; u.rate = 1.1;
+  speechSynthesis.speak(u);
+}
+// 音声は、ボタンを押したときに一度鳴らしておかないと、あとで鳴らせない端末がある
+function unlockVoice() { try { if ($("voice").checked) speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) { /* 対応していない端末 */ } }
+
+// ---- ルート（右左折地点の一覧）----
+const ROUTE_KEY = "gps-routes-v1";
+const RT = { routes: [], cur: null, addMode: false };
+const letter = i => i < 26 ? String.fromCharCode(65 + i) : "Z" + (i - 25);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const curRoute = () => RT.routes.find(r => r.id === RT.cur) || null;
+function loadRoutes() {
+  try { RT.routes = JSON.parse(localStorage.getItem(ROUTE_KEY) || "[]"); } catch (e) { RT.routes = []; }
+  try { RT.cur = localStorage.getItem(ROUTE_KEY + ":cur"); } catch (e) { RT.cur = null; }
+  if (!Array.isArray(RT.routes)) RT.routes = [];
+  if (!curRoute()) RT.cur = RT.routes[0] ? RT.routes[0].id : null;
+}
+function saveRoutes() {
+  try { localStorage.setItem(ROUTE_KEY, JSON.stringify(RT.routes)); localStorage.setItem(ROUTE_KEY + ":cur", RT.cur || ""); } catch (e) { /* 保存できない環境 */ }
+}
+function createRoute(name) {
+  const r = { id: newId(), name, points: [] };
+  RT.routes.push(r); RT.cur = r.id; saveRoutes(); return r;
+}
+function ensureRoute() { return curRoute() || createRoute("ルート" + (RT.routes.length + 1)); }
+function addPoint(lat, lon, turn, name) {
+  const rt = ensureRoute();
+  rt.points.push({ id: newId(), name: name || "地点" + (rt.points.length + 1), turn: turn || "右折", lat, lon, r: JUDGE.DEFAULT_R });
+  saveRoutes(); renderRoute();
+}
+function renderRoute() {
+  const sel = $("route-sel");
+  sel.innerHTML = RT.routes.length ? RT.routes.map(r => `<option value="${r.id}"${r.id === RT.cur ? " selected" : ""}>${esc(r.name)}（${r.points.length}地点）</option>`).join("")
+    : '<option value="">（ルートがありません）</option>';
+  const rt = curRoute();
+  $("route-name").value = rt ? rt.name : "";
+  $("route-name").disabled = !rt; $("btn-route-del").disabled = !rt; $("btn-route-csv").disabled = !rt || !rt.points.length;
+  $("points").innerHTML = rt && rt.points.length ? rt.points.map((p, i) => `<tr data-id="${p.id}">
+      <td><span class="tag ${p.turn === "右折" ? "r" : "l"}">${letter(i)}</span></td>
+      <td class="l"><input class="name" data-k="name" value="${esc(p.name)}" aria-label="地点の名前"></td>
+      <td><select data-k="turn" aria-label="種類"><option${p.turn === "右折" ? " selected" : ""}>右折</option><option${p.turn === "左折" ? " selected" : ""}>左折</option></select></td>
+      <td><input class="num" data-k="r" type="number" min="5" step="5" value="${p.r}" aria-label="停止の範囲"> m</td>
+      <td>${f6(p.lat)}, ${f6(p.lon)}</td>
+      <td><button data-act="del">削除</button></td></tr>`).join("")
+    : '<tr><td colspan="6" style="text-align:left">地点がありません。「地図をタップして地点を追加」を押してから、地図の交差点をタップしてください。</td></tr>';
+  drawPoints();
+}
+function drawPoints(fit) {
+  if (!S.map) return;
+  S.pointLayer.clearLayers();
+  const rt = curRoute();
+  if (!rt) return;
+  rt.points.forEach((p, i) => {
+    const cls = p.turn === "右折" ? "r" : "l";
+    L.circle([p.lat, p.lon], { radius: p.r, color: cls === "r" ? "#e8770e" : "#6b7280", weight: 2, dashArray: "4 4", fillOpacity: .06, interactive: false }).addTo(S.pointLayer);
+    const m = L.marker([p.lat, p.lon], { draggable: true, icon: L.divIcon({ className: "", html: `<div class="pt-mk ${cls}">${letter(i)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }) })
+      .bindTooltip(`${letter(i)} ${esc(p.name)}（${p.turn}）`).addTo(S.pointLayer);
+    m.on("dragend", () => { const ll = m.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; saveRoutes(); renderRoute(); });
+  });
+  if (fit && rt.points.length) S.map.fitBounds(L.latLngBounds(rt.points.map(p => [p.lat, p.lon])).pad(0.3), { maxZoom: 17 });
+}
+function onPointEdit(e) {
+  const tr = e.target.closest("tr[data-id]"); if (!tr) return;
+  const rt = curRoute(), p = rt && rt.points.find(x => x.id === tr.dataset.id); if (!p) return;
+  if (e.type === "click") {
+    if (e.target.dataset.act === "del") { rt.points = rt.points.filter(x => x !== p); saveRoutes(); renderRoute(); }
+    return;
+  }
+  const k = e.target.dataset.k; if (!k) return;
+  if (k === "r") { const v = parseFloat(e.target.value); if (!(v > 0)) return; p.r = v; }
+  else p[k] = e.target.value;
+  saveRoutes(); renderRoute();
+}
+function setAddMode(on) {
+  RT.addMode = on;
+  $("btn-add-mode").classList.toggle("on", on);
+  $("btn-add-mode").textContent = on ? "地点の追加を終える" : "地図をタップして地点を追加";
+  $("map").classList.toggle("adding", on);
+  if (on) { ensureRoute(); renderRoute(); showMsg("地図の右左折する交差点をタップすると、地点を追加します（右折で追加されるので、左折の場合は表で直してください）。"); }
+  else showMsg("");
+}
+
+// 走った記録から右左折した場所を探す：5mごとに間引いた道のりで、手前10〜30mと先10〜30mの向きを比べる
+function pointsFromTrack() {
+  const s = [];
+  S.rows.forEach(r => { if (!s.length || dist(s[s.length - 1], r) >= 5) s.push({ lat: r.lat, lon: r.lon }); });
+  const cand = [];
+  for (let i = 6; i < s.length - 6; i++) {
+    const d = turnDiff(bearing(s[i - 6], s[i - 2]), bearing(s[i + 2], s[i + 6]));
+    if (Math.abs(d) >= 60 && Math.abs(d) <= JUDGE.UTURN) cand.push({ i, d });
+  }
+  // 続いている候補（同じ曲がり角）をまとめ、向きの変化が一番大きい所を地点にする
+  const turns = [];
+  cand.forEach(c => {
+    const last = turns[turns.length - 1];
+    if (last && c.i - last.end <= 3 && Math.sign(c.d) === Math.sign(last.d)) { last.end = c.i; if (Math.abs(c.d) > Math.abs(last.d)) { last.d = c.d; last.i = c.i; } }
+    else turns.push({ i: c.i, end: c.i, d: c.d });
+  });
+  const rt = ensureRoute();
+  let added = 0;
+  turns.forEach(t => {
+    const q = s[t.i];
+    if (rt.points.some(p => dist(p, q) < 25)) return;   // 登録済みの地点の近くは追加しない
+    rt.points.push({ id: newId(), name: "交差点" + (rt.points.length + 1), turn: t.d > 0 ? "右折" : "左折", lat: q.lat, lon: q.lon, r: JUDGE.DEFAULT_R });
+    added++;
+  });
+  saveRoutes(); renderRoute(); drawPoints(true);
+  showMsg(added ? `走った記録から右左折地点を${added}か所追加しました。名前と種類を確認してください。` : "走った記録から、新しい右左折地点は見つかりませんでした。");
+}
+
+// ---- ルートのCSV ----
+const ROUTE_HEAD = ["路線名", "順番", "名前", "種類", "緯度", "経度", "停止の範囲m"];
+const csvCell = v => /[",\r\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+function download(name, lines) {
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
+function saveRouteCsv() {
+  const rt = curRoute(); if (!rt) return;
+  const lines = [ROUTE_HEAD.join(",")].concat(rt.points.map((p, i) => [rt.name, i + 1, p.name, p.turn, f6(p.lat), f6(p.lon), p.r].map(csvCell).join(",")));
+  download(`ルート_${rt.name.replace(/[\\/:*?"<>|]/g, "_")}.csv`, lines);
+}
+function parseCsv(text) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+async function loadRouteCsv(file) {
+  const buf = await file.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder("shift_jis").decode(buf); }  // Excelで保存したCSVにも対応
+  const rows = parseCsv(text.replace(/^﻿/, ""));
+  const head = rows.shift() || [], col = k => head.findIndex(h => h.trim() === k);
+  const ci = { route: col("路線名"), name: col("名前"), turn: col("種類"), lat: col("緯度"), lon: col("経度"), r: col("停止の範囲m") };
+  if (ci.lat < 0 || ci.lon < 0) { showMsg("CSVに「緯度」「経度」の列が見つかりません。1行目は「" + ROUTE_HEAD.join(",") + "」にしてください。"); return; }
+  const byRoute = new Map(); let bad = 0;
+  rows.forEach(r => {
+    const lat = parseFloat(r[ci.lat]), lon = parseFloat(r[ci.lon]);
+    if (!isFinite(lat) || !isFinite(lon)) { bad++; return; }
+    const rn = (ci.route >= 0 && r[ci.route].trim()) || file.name.replace(/\.csv$/i, "");
+    if (!byRoute.has(rn)) byRoute.set(rn, []);
+    const pts = byRoute.get(rn);
+    pts.push({ id: newId(), name: (ci.name >= 0 && r[ci.name].trim()) || "地点" + (pts.length + 1),
+      turn: ci.turn >= 0 && r[ci.turn].includes("左") ? "左折" : "右折", lat, lon,
+      r: ci.r >= 0 && parseFloat(r[ci.r]) > 0 ? parseFloat(r[ci.r]) : JUDGE.DEFAULT_R });
+  });
+  let last = null;
+  byRoute.forEach((pts, name) => {   // 同じ名前のルートは置き換える
+    const old = RT.routes.find(x => x.name === name);
+    if (old) { old.points = pts; last = old; } else { last = { id: newId(), name, points: pts }; RT.routes.push(last); }
+  });
+  if (last) RT.cur = last.id;
+  saveRoutes(); renderRoute(); drawPoints(true);
+  showMsg(`CSVから${byRoute.size}ルート・${[...byRoute.values()].reduce((a, p) => a + p.length, 0)}地点を読み込みました。` + (bad ? `緯度・経度が読めない${bad}行は飛ばしました。` : ""));
 }
 
 // ---- 画面 ----
@@ -244,7 +600,7 @@ function showMsg(t) { const m = $("msg"); m.textContent = t; m.style.display = t
 function render(row, fix) {
   mark("c-fix", true);
   mark("c-speed", S.gpsSpeedSeen ? true : null, S.gpsSpeedSeen ? "OK" : "未着");
-  showMsg("");
+  if (!RT.addMode) showMsg("");
   $("v-gps").textContent = row.gps == null ? "—" : row.gps.toFixed(1);
   $("v-calc").textContent = row.win == null ? "—" : row.win.toFixed(1);
   const st = $("state");
@@ -272,6 +628,7 @@ function render(row, fix) {
   }
   drawMap(fix);
   $("btn-csv").disabled = false;
+  $("btn-from-track").disabled = S.rows.length < 20;
 }
 
 function initMap() {
@@ -281,6 +638,8 @@ function initMap() {
     { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(S.map);
   S.line = L.polyline([], { color: "#2563eb", weight: 4 }).addTo(S.map);
   S.stopLayer = L.layerGroup().addTo(S.map);
+  S.pointLayer = L.layerGroup().addTo(S.map);
+  S.map.on("click", e => { if (RT.addMode) addPoint(e.latlng.lat, e.latlng.lng); });
 }
 function drawMap(fix) {
   if (!S.map) return;
@@ -288,7 +647,7 @@ function drawMap(fix) {
   S.line.addLatLng(ll);
   if (!S.marker) { S.marker = L.circleMarker(ll, { radius: 7, color: "#17375e", fillOpacity: .9 }).addTo(S.map); S.map.setView(ll, 17); }
   else S.marker.setLatLng(ll);
-  if (!S.acc) S.acc = L.circle(ll, { radius: fix.acc, weight: 1, fillOpacity: .08 }).addTo(S.map);
+  if (!S.acc) S.acc = L.circle(ll, { radius: fix.acc, weight: 1, fillOpacity: .08, interactive: false }).addTo(S.map);
   else { S.acc.setLatLng(ll); S.acc.setRadius(fix.acc); }
   S.stopLayer.clearLayers();
   S.stops.forEach(s => L.circleMarker([s.lat, s.lon], { radius: 6, color: "#c62828", fillOpacity: .8 })
@@ -299,20 +658,23 @@ function drawMap(fix) {
 // ---- 開始・停止 ----
 function reset() {
   Object.assign(S, { rows: [], fixes: [], startT: null, gaps: 0, stopStart: null, stops: [], gpsSpeedSeen: false });
+  J.passes = {}; J.results = []; renderResults(); $("banner").className = "banner";
   $("log").innerHTML = ""; $("stops").innerHTML = '<tr><td colspan="5" style="text-align:left">まだありません</td></tr>';
   if (S.line) { S.line.setLatLngs([]); S.stopLayer.clearLayers(); }
+  if (S.marker) { S.marker.remove(); S.marker = null; }
+  if (S.acc) { S.acc.remove(); S.acc = null; }
 }
 async function keepAwake() {
   try { if ("wakeLock" in navigator) S.wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* 使えない端末もある */ }
 }
 function setRunning(on) {
-  $("btn-start").disabled = on; $("btn-sim").disabled = on; $("btn-stop").disabled = !on;
+  $("btn-start").disabled = on; $("btn-sim").disabled = on; $("btn-stop").disabled = !on; $("route-sel").disabled = on;
   if (!on) $("state").textContent = S.rows.length ? "計測を停止しました" : "未計測";
 }
 function start() {
   if (!window.isSecureContext) { showMsg("https で開いていないため、位置情報を使えません。https のURLで開き直してください。"); return; }
   if (!("geolocation" in navigator)) { showMsg("このブラウザは位置情報に対応していません。"); return; }
-  reset(); setRunning(true); keepAwake();
+  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice();
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -326,39 +688,65 @@ function stop() {
 }
 
 // ---- 模擬データ（スマホがなくても計算と画面を確かめるため） ----
+// L字に曲がる道を走る：交差点1で止まってから右折／交差点2は止まらずに左折／交差点3（右折で登録）は直進
 function simulate() {
-  reset(); setRunning(true);
-  // 1秒ごとの目標速度（km/h）：発進→40km/h→減速して停止4秒→発進→5km/hまで落として止まらずに通過→停止
-  const plan = [];
-  const ramp = (a, b, n) => { for (let i = 1; i <= n; i++) plan.push(a + (b - a) * i / n); };
-  plan.push(0, 0, 0); ramp(0, 40, 10); for (let i = 0; i < 15; i++) plan.push(40);
-  ramp(40, 0, 8); plan.push(0, 0, 0, 0); ramp(0, 30, 8); for (let i = 0; i < 8; i++) plan.push(30);
-  ramp(30, 5, 6); plan.push(5, 5); ramp(5, 30, 6); for (let i = 0; i < 6; i++) plan.push(30); ramp(30, 0, 6); plan.push(0, 0, 0, 0, 0);
-  let lat = 43.0621, lon = 141.3544, i = 0, t = Date.now();
-  const noise = s => { let u = 0; for (let k = 0; k < 6; k++) u += Math.random(); return (u - 3) * s; }; // 近似の正規乱数
-  const mLat = 111320, mLon = 111320 * Math.cos(lat * Math.PI / 180);
+  setAddMode(false); reset(); setRunning(true); unlockVoice();
+  const base = { lat: 43.0600, lon: 141.3500 };
+  const mLat = 111320, mLon = 111320 * Math.cos(base.lat * Math.PI / 180);
+  const ll = (x, y) => ({ lat: base.lat + y / mLat, lon: base.lon + x / mLon });
+  const path = [[0, 0], [300, 0], [300, -250], [700, -250]];   // 東へ300m → 南へ250m → 東へ
+  const pts = [["交差点1", "右折", 300, 0], ["交差点2", "左折", 300, -250], ["交差点3", "右折", 500, -250]]
+    .map(([name, turn, x, y]) => ({ id: newId(), name, turn, ...ll(x, y), r: JUDGE.DEFAULT_R }));
+  let rt = RT.routes.find(r => r.name === "模擬データ用のサンプル");
+  if (rt) rt.points = pts; else { rt = { id: newId(), name: "模擬データ用のサンプル", points: pts }; RT.routes.push(rt); }
+  RT.cur = rt.id; saveRoutes(); renderRoute(); drawPoints(true);
+  // 道のり s（m）の位置
+  const pos = s => {
+    for (let i = 1; i < path.length; i++) {
+      const [x0, y0] = path[i - 1], [x1, y1] = path[i], len = Math.hypot(x1 - x0, y1 - y0);
+      if (s <= len || i === path.length - 1) { const k = Math.min(1, s / len); return ll(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); }
+      s -= len;
+    }
+  };
+  // 区間ごとの走り方：to まで最高 vmax km/h。stop は止まる秒数、roll は止まらずに通る速さ（km/h）
+  const segs = [{ to: 290, vmax: 40, stop: 3 }, { to: 550, vmax: 30, roll: 12 }, { to: 750, vmax: 35, roll: 35 }, { to: 900, vmax: 30, stop: 3 }];
+  const ACC = 1.2, BRAKE = 1.5;
+  let s = 0, v = 0, k = 0, dwell = 2, t = Date.now();
+  const noise = sd => { let u = 0; for (let n = 0; n < 6; n++) u += Math.random(); return (u - 3) * sd; }; // 近似の正規乱数
   S.simTimer = setInterval(() => {
-    if (i >= plan.length) { stop(); showMsg("模擬データの再生が終わりました。停止の記録が3回（発車前・途中・最後）あり、5km/hまで落として通過した場面は停止にならないことを確認してください。"); return; }
-    const v = plan[i] / 3.6;  // m/s、東向きに進む
-    lon += v / mLon; t += 1000; i++;
-    const acc = 4 + Math.random() * 2;
-    onFix({ timestamp: t, coords: { latitude: lat + noise(1.5) / mLat, longitude: lon + noise(1.5) / mLon, accuracy: acc,
-      speed: Math.max(0, v + noise(0.15)), heading: v > 0.5 ? 90 : NaN, altitude: null } });
+    if (k >= segs.length && dwell <= 0) {
+      stop();
+      showMsg("模擬データの再生が終わりました。判定の結果が、交差点1は「停止あり」、交差点2は「停止なし」（曲がり始めた時点で警告）、交差点3は「対象外」（直進）になることを確認してください。");
+      return;
+    }
+    if (dwell > 0) { dwell--; v = 0; }
+    else {
+      const g = segs[k], rem = g.to - s, vEnd = g.stop ? 0 : g.roll / 3.6;
+      v = Math.min(g.vmax / 3.6, v + ACC, Math.sqrt(vEnd * vEnd + 2 * BRAKE * Math.max(0, rem)));
+      s += v;
+      if (g.stop && s >= g.to - 0.5) { s = g.to; v = 0; dwell = g.stop; k++; }
+      else if (!g.stop && s >= g.to) k++;
+    }
+    t += 1000;
+    const q = pos(s);
+    onFix({ timestamp: t, coords: { latitude: q.lat + noise(1.5) / mLat, longitude: q.lon + noise(1.5) / mLon, accuracy: 4 + Math.random() * 2,
+      speed: Math.max(0, v + noise(0.15)), heading: NaN, altitude: null } });
   }, 1000);
 }
 
-// ---- CSV ----
+// ---- 記録のCSV ----
 function saveCsv() {
   const head = ["時刻(UTC)", "時刻", "経過秒", "緯度", "経度", "誤差m", "高度m", "進行方向", "GPS速度kmh", "計算速度kmh_3秒", "計算速度kmh_直前", "更新間隔秒", "判定"];
   const st = { stop: "停止", slow: "減速", move: "走行" };
-  const lines = [head.join(",")].concat(S.rows.map(r => [r.time, r.local, r.sec.toFixed(1), f6(r.lat), f6(r.lon), f1(r.acc),
+  download(`位置速度_${stamp()}.csv`, [head.join(",")].concat(S.rows.map(r => [r.time, r.local, r.sec.toFixed(1), f6(r.lat), f6(r.lon), f1(r.acc),
     r.alt == null ? "" : r.alt.toFixed(1), r.hdg == null ? "" : r.hdg.toFixed(0), f1(r.gps), f1(r.win), f1(r.inst),
-    r.dt == null ? "" : r.dt.toFixed(2), st[r.state] || ""].join(",")));
-  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" });
-  const a = document.createElement("a");
-  const d = new Date(), p = n => String(n).padStart(2, "0");
-  a.download = `位置速度_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`;
-  a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    r.dt == null ? "" : r.dt.toFixed(2), st[r.state] || ""].join(","))));
+}
+function saveJudgeCsv() {
+  const rt = curRoute();
+  const head = ["時刻", "ルート", "印", "地点", "登録", "実際の動き", "曲がった角度", "停止時間秒", "最低速度kmh", "地点への最短距離m", "結果"];
+  download(`判定結果_${stamp()}.csv`, [head.join(",")].concat(J.results.map(r => [hms(r.t), rt ? rt.name : "", letter(r.idx), r.name, r.turn, r.move,
+    r.turned == null ? "" : r.turned.toFixed(0), r.stopSec.toFixed(1), f1(r.minSpd), r.minD.toFixed(1), r.result].map(csvCell).join(","))));
 }
 
 // ---- 環境の確認 ----
@@ -384,7 +772,24 @@ $("btn-start").onclick = start;
 $("btn-stop").onclick = stop;
 $("btn-csv").onclick = saveCsv;
 $("btn-sim").onclick = simulate;
+$("btn-judge-csv").onclick = saveJudgeCsv;
+$("route-sel").onchange = e => { RT.cur = e.target.value; saveRoutes(); renderRoute(); drawPoints(true); };
+$("route-name").onchange = e => { const rt = curRoute(); if (rt && e.target.value.trim()) { rt.name = e.target.value.trim(); saveRoutes(); renderRoute(); } };
+$("btn-route-new").onclick = () => { createRoute("ルート" + (RT.routes.length + 1)); renderRoute(); $("route-name").focus(); $("route-name").select(); };
+$("btn-route-del").onclick = () => {
+  const rt = curRoute(); if (!rt || !confirm(`ルート「${rt.name}」を削除しますか？`)) return;
+  RT.routes = RT.routes.filter(r => r !== rt); RT.cur = RT.routes[0] ? RT.routes[0].id : null; saveRoutes(); renderRoute();
+};
+$("btn-add-mode").onclick = () => setAddMode(!RT.addMode);
+$("btn-from-track").onclick = pointsFromTrack;
+$("btn-route-csv").onclick = saveRouteCsv;
+$("route-file").onchange = e => { const f = e.target.files[0]; if (f) loadRouteCsv(f); e.target.value = ""; };
+$("points").addEventListener("change", onPointEdit);
+$("points").addEventListener("click", onPointEdit);
 initMap();
+loadRoutes();
+renderRoute();
+drawPoints(true);
 checkEnv();
 if (new URLSearchParams(location.search).get("sim") === "1") simulate();
 </script>
