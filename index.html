@@ -342,16 +342,16 @@ const J = { passes: {}, results: [], bannerTimer: null };
 function judgeFix(fix, spdKmh) {
   const rt = curRoute();
   if (!rt || !rt.points.length) { showNext(null, rt); return; }
-  const th = thresholds();
-  const hdgNow = headingBack(JUDGE.HEAD_BACK_M);
+  const th = thresholds(), C = { ...JUDGE, ...(rt.judge || {}) };   // ルートごとに判定の範囲を変えられる（建物の中を歩く経路など）
+  const hdgNow = headingBack(C.HEAD_BACK_M);
   let nearest = null;
   rt.points.forEach((p, idx) => {
-    const d = dist(fix, p), zone = p.r + JUDGE.EXTRA_M;
+    const d = dist(fix, p), zone = p.r + C.EXTRA_M;
     const ps = J.passes[p.id] || (J.passes[p.id] = { state: "far", lastD: null, announced: false });
-    if (d < JUDGE.NEAR_M && (!nearest || d < nearest.d)) nearest = { p, idx, d };
+    if (d < C.NEAR_M && (!nearest || d < nearest.d)) nearest = { p, idx, d };
 
     // 近づいたら一度だけ音声で案内する（地点に向かって進んでいるときだけ）
-    if (!ps.announced && ps.state === "far" && d < JUDGE.ANNOUNCE_M && ps.lastD != null && d < ps.lastD
+    if (!ps.announced && ps.state === "far" && d < C.ANNOUNCE_M && ps.lastD != null && d < ps.lastD
         && hdgNow != null && Math.abs(turnDiff(hdgNow, bearing(fix, p))) < 45) {
       ps.announced = true;
       say(`この先、${p.turn}です。一時停止をお願いします`);
@@ -378,12 +378,12 @@ function judgeFix(fix, spdKmh) {
         flash("warn", `${letter(idx)} ${p.name}：停止しないまま${p.turn}を始めました`);
         say("停止を確認できません");
       }
-      if (d > zone + JUDGE.LEAVE_M) finishPass(p, idx, ps, hdgNow, th);
+      if (d > zone + C.LEAVE_M) finishPass(p, idx, ps, hdgNow, th);
     }
     ps.lastD = d;
-    if (ps.state === "far" && d > JUDGE.NEAR_M) ps.announced = false;
+    if (ps.state === "far" && d > C.NEAR_M) ps.announced = false;
   });
-  showNext(nearest, rt);
+  showNext(nearest, rt, C);
 }
 function finishPass(p, idx, ps, hdgNow, th) {
   const turned = ps.entryHdg != null && hdgNow != null ? turnDiff(ps.entryHdg, hdgNow) : null;
@@ -401,10 +401,10 @@ function finishPass(p, idx, ps, hdgNow, th) {
   }
   ps.state = "far";
 }
-function showNext(n, rt) {
+function showNext(n, rt, C = JUDGE) {
   const el = $("next");
   if (!rt || !rt.points.length) { el.textContent = "判定に使うルートに、地点が登録されていません（「6. ルートの登録」で追加してください）"; return; }
-  if (!n) { el.textContent = `${JUDGE.NEAR_M}m以内に登録した地点はありません`; return; }
+  if (!n) { el.textContent = `${C.NEAR_M}m以内に登録した地点はありません`; return; }
   const ps = J.passes[n.p.id];
   el.innerHTML = `${ps && ps.state === "in" ? "判定中" : "次の地点"}：<span class="tag ${n.p.turn === "右折" ? "r" : "l"}">${letter(n.idx)}</span> ${esc(n.p.name)}（${n.p.turn}）まで <b>${n.d.toFixed(0)}</b> m`;
 }
@@ -455,13 +455,16 @@ const PRESET_ROUTES = [
   { id: "preset-sample", name: "模擬データ用のサンプル", points: simPoints(),
     sim: { vmax: 40, plan: ["stop", "roll", "pass"], path: SIM.path.map(([x, y]) => { const q = simLL(x, y); return [q.lat, q.lon]; }) } },
   // 模擬1〜3：実際の道に沿った模擬データ（経路は OpenStreetMap の道路から作成。模擬3は以前のデモの走行記録の一部）
-  { id: "preset-sim1", name: "模擬1 PCの位置から南下して左折", points: [
-      { "name": "アキバ田代通り（左折）", "turn": "左折", "lat": 35.699601, "lon": 139.772038, "r": 30 }
-  ], sim: { vmax: 30, plan: ["stop"], path: [[35.700853, 139.772190], [35.699973, 139.772083], [35.699734, 139.772054], [35.699688, 139.772049], [35.699601, 139.772038], [35.699551, 139.772677], [35.699545, 139.772747], [35.699531, 139.772937], [35.699524, 139.773054], [35.699521, 139.773099], [35.699488, 139.773635]] } },
-  { id: "preset-sim2", name: "模擬2 新小岩駅南口 松島3丁目（左折・右折）", points: [
-      { "name": "交差点1", "turn": "左折", "lat": 35.710754, "lon": 139.862508, "r": 30 },
-      { "name": "交差点2（松島3丁目公園付近）", "turn": "右折", "lat": 35.709462, "lon": 139.861459, "r": 30 }
-  ], sim: { vmax: 30, plan: ["roll", "stop"], path: [[35.709459, 139.862747], [35.709536, 139.862741], [35.709801, 139.862715], [35.710332, 139.862669], [35.710754, 139.862508], [35.710678, 139.862389], [35.710636, 139.862293], [35.710600, 139.862212], [35.710532, 139.862063], [35.710482, 139.862008], [35.710444, 139.861968], [35.710232, 139.861880], [35.710126, 139.861874], [35.709928, 139.861848], [35.709772, 139.861827], [35.709515, 139.861602], [35.709462, 139.861459], [35.709531, 139.861345], [35.709583, 139.860978], [35.709547, 139.860840], [35.709491, 139.860170]] } },
+  { id: "preset-sim1", name: "模擬1 PCの位置から南下して左折（富士ソフトビル内）", points: [
+      { "name": "ビル内の曲がり角（左折）", "turn": "左折", "lat": 35.700200, "lon": 139.773920, "r": 3 }
+  ],
+    // 建物の中を歩く短い経路なので、判定の範囲を歩く距離に合わせて小さくする
+    judge: { EXTRA_M: 4, LEAVE_M: 3, HEAD_BACK_M: 4, ANNOUNCE_M: 10, NEAR_M: 30 },
+    sim: { vmax: 4, stopBefore: 1.5, noise: 0.3, plan: ["stop"], path: [[35.700380, 139.773920], [35.700200, 139.773920], [35.700200, 139.774150]] } },
+  { id: "preset-sim2", name: "模擬2 新小岩駅南口 松島3丁目（右折・左折）", points: [
+      { "name": "江戸川松島郵便局前の交差点（右折）", "turn": "右折", "lat": 35.710321, "lon": 139.859333, "r": 10 },
+      { "name": "トキワ薬局前の交差点（左折）", "turn": "左折", "lat": 35.710753, "lon": 139.859460, "r": 10 }
+  ], sim: { vmax: 30, plan: ["stop", "roll"], path: [[35.710195, 139.860680], [35.710177, 139.860447], [35.710191, 139.860242], [35.710214, 139.860123], [35.710254, 139.859684], [35.710256, 139.859633], [35.710321, 139.859333], [35.710525, 139.859394], [35.710668, 139.859437], [35.710753, 139.859460], [35.710860, 139.858912], [35.710940, 139.858454], [35.711131, 139.857393]] } },
   { id: "preset-sim3", name: "模擬3 苫小牧 ツルハドラッグ周辺（左折・右折）", points: [
       { "name": "交差点1", "turn": "左折", "lat": 42.653528, "lon": 141.626611, "r": 30 },
       { "name": "国道36号（右折）", "turn": "右折", "lat": 42.652717, "lon": 141.626861, "r": 30 }
@@ -472,7 +475,7 @@ const RT = { routes: [], cur: null, addMode: false };
 const letter = i => i < 26 ? String.fromCharCode(65 + i) : "Z" + (i - 25);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const curRoute = () => RT.routes.find(r => r.id === RT.cur) || null;
-const presetCopy = pr => ({ id: pr.id, name: pr.name, preset: true, edited: false,
+const presetCopy = pr => ({ id: pr.id, name: pr.name, preset: true, edited: false, judge: pr.judge,
   points: pr.points.map((p, i) => ({ id: `${pr.id}-${i + 1}`, ...p })) });
 function loadRoutes() {
   let stored = [];
@@ -480,7 +483,7 @@ function loadRoutes() {
   if (!Array.isArray(stored)) stored = [];
   try { RT.cur = localStorage.getItem(ROUTE_KEY + ":cur"); } catch (e) { RT.cur = null; }
   // 用意したルートは、この端末で直していなければ、いつもページに入っている最新の内容を使う
-  const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true } : presetCopy(pr); });
+  const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true, judge: pr.judge } : presetCopy(pr); });
   // 組み込みのルートと同じ名前のルート（以前CSVから読み込んだものなど）は、重ならないように消す
   RT.routes = presets.concat(stored.filter(r => !r.preset && !PRESET_ROUTES.some(pr => pr.id === r.id || pr.name === r.name)));
   if (!curRoute()) { const same = stored.find(r => r.id === RT.cur); const pr = same && PRESET_ROUTES.find(x => x.name === same.name); if (pr) RT.cur = pr.id; }
@@ -761,7 +764,8 @@ function simulate() {
   const vmax = pr.sim.vmax || 35;
   const segs = pr.points.map((p, i) => {
     const sp = sAt(p), how = pr.sim.plan[i] || "pass";
-    return how === "stop" ? { to: sp - 8, vmax, stop: 3 } : how === "roll" ? { to: sp, vmax, roll: 12 } : { to: sp, vmax, roll: vmax };
+    const before = pr.sim.stopBefore ?? 8, roll = pr.sim.roll ?? Math.min(12, vmax);
+    return how === "stop" ? { to: sp - before, vmax, stop: 3 } : how === "roll" ? { to: sp, vmax, roll } : { to: sp, vmax, roll: vmax };
   });
   segs.push({ to: total - 3, vmax, stop: 3 });
   const ACC = 1.2, BRAKE = 1.5, mLat = 111320, mLon = 111320 * Math.cos(path[0].lat * Math.PI / 180);
@@ -784,7 +788,8 @@ function simulate() {
     }
     t += 1000;
     const q = pos(s);
-    onFix({ timestamp: t, coords: { latitude: q.lat + noise(1.5) / mLat, longitude: q.lon + noise(1.5) / mLon, accuracy: 4 + Math.random() * 2,
+    const sd = pr.sim.noise ?? 1.5;
+    onFix({ timestamp: t, coords: { latitude: q.lat + noise(sd) / mLat, longitude: q.lon + noise(sd) / mLon, accuracy: 4 + Math.random() * 2,
       speed: Math.max(0, v + noise(0.15)), heading: NaN, altitude: null } });
   }, 1000);
 }
