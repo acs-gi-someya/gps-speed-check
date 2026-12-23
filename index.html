@@ -684,8 +684,9 @@ function render(row, fix) {
 function initMap() {
   if (typeof L === "undefined") { $("map").classList.add("off"); $("map-off").style.display = "block"; return; }
   S.map = L.map("map").setView([43.0621, 141.3544], 15);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(S.map);
+  // 地図の画像は国土地理院の地理院タイル（OpenStreetMap の地図画像サーバーは大量の利用を断るため）。ルートの経路は OpenStreetMap のデータから作成
+  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
+    { maxZoom: 19, maxNativeZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>｜経路：&copy; OpenStreetMap contributors' }).addTo(S.map);
   S.line = L.polyline([], { color: "#2563eb", weight: 4 }).addTo(S.map);
   S.stopLayer = L.layerGroup().addTo(S.map);
   S.pointLayer = L.layerGroup().addTo(S.map);
