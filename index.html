@@ -479,10 +479,7 @@ function addPoint(lat, lon, turn, name) {
 function renderRoute() {
   const sel = $("route-sel");
   const opt = r => `<option value="${r.id}"${r.id === RT.cur ? " selected" : ""}>${esc(r.name)}（${r.points.length}地点${r.edited ? "・この端末で修正" : ""}）</option>`;
-  const pre = RT.routes.filter(r => r.preset), own = RT.routes.filter(r => !r.preset);
-  sel.innerHTML = (pre.length ? `<optgroup label="用意したルート">${pre.map(opt).join("")}</optgroup>` : "")
-    + (own.length ? `<optgroup label="自分で登録したルート">${own.map(opt).join("")}</optgroup>` : "")
-    || '<option value="">（ルートがありません）</option>';
+  sel.innerHTML = RT.routes.map(opt).join("") || '<option value="">（ルートがありません）</option>';
   const rt = curRoute();
   $("route-name").value = rt ? rt.name : "";
   $("route-name").disabled = !rt; $("btn-route-csv").disabled = !rt || !rt.points.length;
