@@ -431,6 +431,14 @@ function say(text) {
 function unlockVoice() { try { if ($("voice").checked) speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) { /* 対応していない端末 */ } }
 
 // ---- ルート（右左折地点の一覧）----
+// 模擬データの道（東へ300m → 南へ250m → 東へ）。地点の位置と模擬データの走る道を同じ計算で出す
+const SIM = { lat: 43.0600, lon: 141.3500, path: [[0, 0], [300, 0], [300, -250], [700, -250]] };
+SIM.mLat = 111320; SIM.mLon = 111320 * Math.cos(SIM.lat * Math.PI / 180);
+const simLL = (x, y) => ({ lat: SIM.lat + y / SIM.mLat, lon: SIM.lon + x / SIM.mLon });
+function simPoints() {   // 交差点1で止まってから右折／交差点2は止まらずに左折／交差点3（右折で登録）は直進
+  return [["交差点1", "右折", 300, 0], ["交差点2", "左折", 300, -250], ["交差点3", "右折", 500, -250]]
+    .map(([name, turn, x, y]) => ({ name, turn, ...simLL(x, y), r: 30 }));
+}
 // 用意したルート（ページに組み込み、CSVを読み込まなくても選べる）。経路は OpenStreetMap の路線データから作成（2026-12-23）
 const PRESET_ROUTES = [
   { id: "preset-nishi51", name: "西51 札幌駅前→北24条駅", points: [
@@ -443,6 +451,7 @@ const PRESET_ROUTES = [
       {"name": "札幌環状線→西5丁目樽川通", "turn": "右折", "lat": 43.090167, "lon": 141.342981, "r": 30},
       {"name": "西5丁目樽川通（左折）", "turn": "左折", "lat": 43.089253, "lon": 141.343209, "r": 30}
   ] },
+  { id: "preset-sample", name: "模擬データ用のサンプル", points: simPoints() },
 ];
 const ROUTE_KEY = "gps-routes-v1";
 const RT = { routes: [], cur: null, addMode: false };
@@ -458,7 +467,9 @@ function loadRoutes() {
   try { RT.cur = localStorage.getItem(ROUTE_KEY + ":cur"); } catch (e) { RT.cur = null; }
   // 用意したルートは、この端末で直していなければ、いつもページに入っている最新の内容を使う
   const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true } : presetCopy(pr); });
-  RT.routes = presets.concat(stored.filter(r => !r.preset && !PRESET_ROUTES.some(pr => pr.id === r.id)));
+  // 組み込みのルートと同じ名前のルート（以前CSVから読み込んだものなど）は、重ならないように消す
+  RT.routes = presets.concat(stored.filter(r => !r.preset && !PRESET_ROUTES.some(pr => pr.id === r.id || pr.name === r.name)));
+  if (!curRoute()) { const same = stored.find(r => r.id === RT.cur); const pr = same && PRESET_ROUTES.find(x => x.name === same.name); if (pr) RT.cur = pr.id; }
   if (!curRoute()) RT.cur = RT.routes[0] ? RT.routes[0].id : null;
 }
 // 用意したルートを直したら印を付ける（この端末では直した内容を使い続ける）
@@ -716,15 +727,11 @@ function stop() {
 // L字に曲がる道を走る：交差点1で止まってから右折／交差点2は止まらずに左折／交差点3（右折で登録）は直進
 function simulate() {
   setAddMode(false); reset(); setRunning(true); unlockVoice();
-  const base = { lat: 43.0600, lon: 141.3500 };
-  const mLat = 111320, mLon = 111320 * Math.cos(base.lat * Math.PI / 180);
-  const ll = (x, y) => ({ lat: base.lat + y / mLat, lon: base.lon + x / mLon });
-  const path = [[0, 0], [300, 0], [300, -250], [700, -250]];   // 東へ300m → 南へ250m → 東へ
-  const pts = [["交差点1", "右折", 300, 0], ["交差点2", "左折", 300, -250], ["交差点3", "右折", 500, -250]]
-    .map(([name, turn, x, y]) => ({ id: newId(), name, turn, ...ll(x, y), r: JUDGE.DEFAULT_R }));
-  let rt = RT.routes.find(r => r.name === "模擬データ用のサンプル");
-  if (rt) rt.points = pts; else { rt = { id: newId(), name: "模擬データ用のサンプル", points: pts }; RT.routes.push(rt); }
-  RT.cur = rt.id; saveRoutes(); renderRoute(); drawPoints(true);
+  const { mLat, mLon, path } = SIM, ll = simLL;
+  // 組み込みのサンプルのルートを、用意した内容に戻して使う（地点の位置と走る道を合わせるため）
+  const pr = PRESET_ROUTES.find(x => x.id === "preset-sample"), i = RT.routes.findIndex(r => r.id === pr.id);
+  RT.routes[i] = presetCopy(pr);
+  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true);
   // 道のり s（m）の位置
   const pos = s => {
     for (let i = 1; i < path.length; i++) {
