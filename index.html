@@ -115,6 +115,8 @@
   #btn-run.running { background: var(--red); border-color: var(--red); }
   .perm { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--blue) 12%, transparent); font-weight: bold; margin-bottom: 10px; }
   .perm[hidden] { display: none; }
+  .perm.ng { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--text); }
+  .perm ol { margin: 6px 0 0; padding-left: 20px; font-weight: normal; font-size: 14px; }
   .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
   .rp-time { font-variant-numeric: tabular-nums; font-weight: bold; }
   .rp-track { position: relative; margin-top: 6px; }
@@ -163,7 +165,7 @@
   <div id="panel-run" class="tabpanel" role="tabpanel">
   <section class="card">
     <h2>運行</h2>
-    <div id="perm" class="perm">ブラウザに位置情報の利用を許可してください（「運行開始」を押すと確認が出るので、「許可」を選んでください）</div>
+    <div id="perm" class="perm" role="status">ブラウザに位置情報の利用を許可してください（「運行開始」を押すと確認が出るので、「許可」を選んでください）</div>
     <div class="setting" style="margin-bottom:10px">
       <label for="route-sel">路線</label>
       <select id="route-sel"></select>
@@ -456,12 +458,36 @@ function onFix(p) {
   render(row, fix);
 }
 
+// 位置情報が使えないときの案内（運行の画面の上に、原因ごとの直し方を出す）
+const PERM_HELP = {
+  ask: '<div>ブラウザに位置情報の利用を許可してください（「運行開始」を押すと確認が出るので、「許可」を選んでください）</div>',
+  denied: `<div>位置情報の利用が「ブロック」になっているため、確認が出ません。次の手順で「許可」にしてから、ページを開き直してください。</div>
+    <ol><li>Chromeのアドレスバーの左にある設定のマーク（鍵や「≡」の形）を押す</li><li>「権限」または「サイトの設定」→「位置情報」を「許可」にする</li>
+    <li>それでも出ないときは、Androidの「設定」→「アプリ」→「Chrome」→「権限」→「位置情報」を「アプリの使用中のみ許可」にする</li></ol>`,
+  off: `<div>スマホの位置を特定できません。次を確かめてください。</div>
+    <ol><li>画面の上から下へなぞって出るメニューで「位置情報」をオンにする</li><li>Androidの「設定」→「アプリ」→「Chrome」→「権限」→「位置情報」が「許可しない」になっていないか</li><li>屋内では受信できないことがあるので、屋外で試す</li></ol>`,
+  inapp: `<div>LINEやGmailなどのアプリの中のブラウザで開いているため、位置情報を使えない可能性があります。画面右上のメニューから「Chromeで開く」（または「ブラウザで開く」）を選んで、Chromeで開き直してください。</div>`,
+  insecure: '<div>https で開いていないため、位置情報を使えません。https から始まるURLで開き直してください。</div>',
+  noapi: '<div>このブラウザは位置情報に対応していません。Chromeで開いてください。</div>',
+};
+function showPerm(kind) {
+  const p = $("perm");
+  if (!kind) { p.hidden = true; return; }
+  p.innerHTML = PERM_HELP[kind]; p.className = "perm" + (kind === "ask" ? "" : " ng"); p.hidden = false;
+}
+// アプリの中のブラウザ（LINE・Facebook・Instagram・Gmail などの WebView）か
+const inAppBrowser = () => /Line\/|FBAN|FBAV|Instagram|; wv\)|GSA\//.test(navigator.userAgent);
 function onError(e) {
-  const m = { 1: "位置情報の利用が許可されていません。Chromeのサイトの設定で、このページの位置情報を「許可」にしてください。",
-    2: "位置を特定できません。端末の位置情報がオンか、屋外にいるかを確認してください。",
-    3: "位置の受信に時間がかかっています。屋外で少し待ってください。" }[e.code] || e.message;
-  showMsg(m);
-  if (e.code === 1) $("perm").hidden = false;
+  if (e.code === 1) {
+    // 許可されていない：運行を止め、直し方を出す（位置が1つも取れていない運行は記録に残さない）
+    S.permDenied = true; showPerm(inAppBrowser() ? "inapp" : "denied"); showMsg("");
+    if (S.running && !S.rows.length) { RUNS.discard = true; stop(); }
+    $("tab-run").click(); $("perm").scrollIntoView({ behavior: "smooth", block: "center" });
+  } else if (e.code === 2) {
+    showPerm("off"); showMsg("");
+  } else {
+    showMsg("位置の受信に時間がかかっています。屋外で少し待ってください。");
+  }
 }
 
 // ---- 右左折地点での停止の判定（要件定義 AC-03〜AC-08） ----
@@ -786,7 +812,7 @@ function showMsg(t) { const m = $("msg"); m.textContent = t; m.style.display = t
 
 function render(row, fix) {
   if (!RT.addMode) showMsg("");
-  $("perm").hidden = true;   // 位置を受信できた＝許可されている
+  showPerm(null);   // 位置を受信できた＝許可されている
   $("v-gps").textContent = row.gps == null ? "—" : row.gps.toFixed(1);
   $("v-calc").textContent = row.win == null ? "—" : row.win.toFixed(1);
   const st = $("state");
@@ -871,8 +897,8 @@ function watchGps(on) {
 function start() {
   // 路線を選ばないと開始しない（AC-02。便・乗務員番号の入力は、今は使わない）
   if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
-  if (!window.isSecureContext) { showMsg("https で開いていないため、位置情報を使えません。https のURLで開き直してください。"); return; }
-  if (!("geolocation" in navigator)) { showMsg("このブラウザは位置情報に対応していません。"); return; }
+  if (!window.isSecureContext) { showPerm("insecure"); return; }
+  if (!("geolocation" in navigator)) { showPerm("noapi"); return; }
   setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false);
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
@@ -998,6 +1024,11 @@ function beginRun(sim) {
 }
 async function saveRun(final) {
   const rec = RUNS.cur; if (!rec) return;
+  if (final && RUNS.discard) {
+    RUNS.discard = false; clearInterval(RUNS.timer); RUNS.cur = null;
+    try { await runStore("readwrite", st => st.delete(rec.id)); } catch (e) { /* 保存されていなければ何もしない */ }
+    renderRuns(); return;
+  }
   rec.results = J.results.slice(); rec.events = J.events.slice(); rec.track = S.rows.map(trackRow);
   if (final) { rec.end = Date.now(); clearInterval(RUNS.timer); RUNS.cur = null; }
   try { await runStore("readwrite", st => st.put(rec)); if (final) await renderRuns(); }
@@ -1141,18 +1172,20 @@ async function onRunsClick(e) {
 }
 
 // ---- 環境の確認 ----
-// 位置情報が許可されていれば「許可してください」の案内を消す
+// 位置情報の許可の状態に合わせて案内を出す（許可済みなら消す、ブロックなら直し方を出す）
 async function checkPermission() {
   try {
     const r = await navigator.permissions.query({ name: "geolocation" });
-    const set = () => { $("perm").hidden = r.state === "granted"; };
+    // 一度拒否された（確認を閉じた場合も含む）あとは、許可されるまで直し方を出し続ける
+    const set = () => { if (r.state === "granted") S.permDenied = false;
+      showPerm(r.state === "granted" ? null : inAppBrowser() ? "inapp" : (r.state === "denied" || S.permDenied) ? "denied" : "ask"); };
     set(); r.onchange = set;
-  } catch (e) { /* 確かめられない端末では案内を出したままにする */ }
+  } catch (e) { showPerm(inAppBrowser() ? "inapp" : "ask"); }   // 確かめられない端末では案内を出したままにする
 }
 function checkEnv() {
+  if (!window.isSecureContext) { showPerm("insecure"); return; }
+  if (!("geolocation" in navigator)) { showPerm("noapi"); return; }
   checkPermission();
-  if (!window.isSecureContext) showMsg("https で開いていないため、この端末の位置情報は使えません。https のURLで開き直してください。");
-  else if (!("geolocation" in navigator)) showMsg("このブラウザは位置情報に対応していません。");
 }
 
 document.addEventListener("visibilitychange", () => {
