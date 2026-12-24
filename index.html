@@ -102,9 +102,19 @@
   .gpswarn[hidden] { display: none; }
   details.cfgbox { margin-top: 10px; font-size: 13px; }
   details.cfgbox summary { cursor: pointer; color: var(--navy); }
-  .cfg { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: 6px 12px; margin-top: 8px; }
+  .cfg { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; font-size: 14px; }
   .cfg label { display: flex; align-items: center; gap: 6px; }
   .cfg input { width: 5em; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); text-align: right; }
+  .tabs { display: flex; gap: 4px; max-width: 760px; margin: 0 auto; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: var(--bg); color: var(--sub); padding: 8px 18px; }
+  .tabs button[aria-selected="true"] { background: var(--card); color: var(--navy); font-weight: bold; position: relative; top: 1px; }
+  .tabpanel[hidden] { display: none; }
+  .howto-top { max-width: 760px; margin: 12px auto 0; padding: 0 16px; }
+  .howto-top .card { margin-bottom: 0; }
+  #btn-run { width: 100%; padding: 16px; font-size: 20px; }
+  #btn-run.running { background: var(--red); border-color: var(--red); }
+  .perm { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--blue) 12%, transparent); font-weight: bold; margin-bottom: 10px; }
+  .perm[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -113,103 +123,87 @@
   <p>スマホのGPSで、位置と速度、右左折地点での停止がどこまで正確に取れるかを確かめるページです</p>
 </header>
 <div id="alert" class="alert" hidden role="alert"></div>
-<main>
-
+<div class="howto-top">
   <section class="card">
-    <h2>1. この端末で位置情報が使えるか</h2>
-    <ul class="check">
-      <li><span id="c-secure" class="wait">…</span><span>安全な接続（https）で開いている</span></li>
-      <li><span id="c-api" class="wait">…</span><span>ブラウザが位置情報に対応している</span></li>
-      <li><span id="c-perm" class="wait">…</span><span>位置情報の利用が許可されている</span></li>
-      <li><span id="c-fix" class="wait">…</span><span>緯度経度を受信できた</span></li>
-      <li><span id="c-speed" class="wait">…</span><span>端末から速度の値が届いている</span></li>
-    </ul>
-    <div id="msg" class="msg"></div>
+    <h2>使い方</h2>
+    <ol class="howto">
+      <li>Androidの「位置情報」をオンにし、Chromeでこのページを開きます（https で開く必要があります）。</li>
+      <li>「運行」の画面で路線を選び、「運行開始」を押します。ブラウザに位置情報の利用を聞かれたら「許可」を選んでください。</li>
+      <li>走ると、右左折地点の100m手前で予告し、30m手前で速度が出ていれば「止まってください」と警告します。通過すると「停止」「非停止」が記録されます。</li>
+      <li>停車中に「運行終了」を押します。</li>
+      <li>記録の確認、判定・警告の条件の変更、右左折地点の登録は「管理者」の画面で行います。</li>
+    </ol>
+    <p class="note">運行中は画面を点けたまま、このページを前面に出しておいてください。ほかのアプリに切り替えると、記録が止まる場合があります。位置の記録とルートはこの端末の中だけにあり、どこにも送信しません。</p>
   </section>
+</div>
+<div class="tabs" role="tablist">
+  <button id="tab-run" role="tab" aria-selected="true" aria-controls="panel-run">運行</button>
+  <button id="tab-admin" role="tab" aria-selected="false" aria-controls="panel-admin">管理者</button>
+</div>
+<main>
+  <div id="msg" class="msg" style="margin:0 0 12px"></div>
 
+  <div id="panel-run" class="tabpanel" role="tabpanel">
   <section class="card">
-    <h2>2. 運行</h2>
-    <div class="setting" style="margin-bottom:6px">
+    <h2>運行</h2>
+    <div id="perm" class="perm">ブラウザに位置情報の利用を許可してください（「運行開始」を押すと確認が出るので、「許可」を選んでください）</div>
+    <div class="setting" style="margin-bottom:10px">
       <label for="route-sel">路線</label>
       <select id="route-sel"></select>
     </div>
-    <div class="setting" style="margin-bottom:10px">
-      <label for="trip">便</label><input id="trip" type="text" placeholder="例：8時15分発" style="width:9em">
-      <label for="crew">乗務員番号</label><input id="crew" type="text" inputmode="numeric" placeholder="例：1234" style="width:7em">
-    </div>
-    <div class="buttons">
-      <button id="btn-start" class="primary">運行開始</button>
-      <button id="btn-stop" disabled>運行終了</button>
-      <button id="btn-csv" disabled>位置の記録をCSVで保存</button>
-      <button id="btn-sim">模擬データで試す</button>
-    </div>
+    <!-- 便・乗務員番号の入力は、今は使わない（将来使う可能性あり） -->
+    <button id="btn-run" class="primary">運行開始</button>
     <div class="setting" style="margin-top:10px">
       <label><input id="voice" type="checkbox" checked> 音声で知らせる</label>
     </div>
-    <details class="cfgbox">
-      <summary>判定・警告の条件（初期値は要件定義のとおり）</summary>
-      <div class="cfg">
-        <label>予告：地点の <input id="cfg-warn" type="number" min="10" step="10"> m 手前</label>
-        <label>緊急：地点の <input id="cfg-emer" type="number" min="5" step="5"> m 手前で</label>
-        <label>緊急：時速 <input id="cfg-emer-speed" type="number" min="1" step="1"> km 以上なら</label>
-        <label>停止判定：地点から半径 <input id="cfg-radius" type="number" min="3" step="1"> m 以内</label>
-        <label>停止判定：時速 <input id="cfg-stop-speed" type="number" min="0" step="0.5"> km 以下が</label>
-        <label>停止判定：<input id="cfg-stop-sec" type="number" min="0" step="0.5"> 秒以上続く</label>
-        <label>進入方角との差が <input id="cfg-heading" type="number" min="5" max="180" step="5"> 度以内なら対象</label>
-      </div>
-      <div class="buttons" style="margin-top:8px"><button id="btn-cfg-reset">初期値に戻す</button></div>
-      <p class="note">変更は次の運行から使われ、この端末に保存されます（本番のアプリでは運行管理者だけが変更できる想定です。この検証ページにはパスワードはありません）。</p>
-    </details>
-    <p class="note">運行中は画面を点けたまま、このページを前面に出しておいてください。ほかのアプリに切り替えると、記録が止まる場合があります。</p>
   </section>
 
   <section class="card">
-    <h2>3. 右左折地点での停止の判定</h2>
+    <h2>右左折地点</h2>
     <div id="next" class="next">路線を選んで運行を開始すると、近づいた地点が表示されます</div>
     <div id="gpswarn" class="gpswarn" hidden>GPSを5秒以上受信できていません。警告できない状態です。</div>
     <div id="banner" class="banner"></div>
-    <div class="table-wrap" style="margin-top:8px">
+  </section>
+  </div>
+
+  <div id="panel-admin" class="tabpanel" role="tabpanel" hidden>
+  <section class="card">
+    <h2>判定の記録</h2>
+    <div class="table-wrap">
       <table>
-        <thead><tr><th>日時</th><th class="l">路線</th><th>便</th><th>乗務員</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>実際の動き（参考）</th></tr></thead>
-        <tbody id="results"><tr><td colspan="12" style="text-align:left">まだありません</td></tr></tbody>
+        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>実際の動き（参考）</th></tr></thead>
+        <tbody id="results"><tr><td colspan="10" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
-    <div class="buttons" style="margin-top:8px"><button id="btn-judge-csv" disabled>判定の結果をCSVで保存</button></div>
+    <div class="buttons" style="margin-top:8px"><button id="btn-judge-csv" disabled>判定の記録をCSVで保存</button></div>
     <ul class="howto note">
       <li>交差点に入る前の進む向きが地点の「進入方角」と45度以内で、地点の100m手前に来たら予告します（1回だけ）。向きが違うとき（隣の道や逆向き）は警告しません。</li>
       <li>地点の30m手前で時速15km以上なら、「止まってください」と緊急警告します。</li>
       <li>地点から半径20m以内で時速1km以下が1秒以上続いたら「停止」、満たさないまま半径20mの外へ出たら「非停止」と記録します。</li>
-      <li>地点の位置は一時停止する位置です（右折＝交差点の中央、左折＝左折先の横断歩道の手前）。</li>
       <li>「実際の動き」は、予告したときと半径の外へ出たときの向きの差から求めた参考の値で、判定には使いません。</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>4. 速度</h2>
-    <div class="speeds">
-      <div class="big"><div class="label">端末が返す速度（GPS）</div>
-        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
-      <div class="big"><div class="label">緯度経度の動きから計算（直近約3秒）</div>
-        <div><span id="v-calc" class="value">—</span><span class="unit">km/h</span></div></div>
+    <h2>判定・警告の条件</h2>
+    <div class="cfg">
+      <label>予告：地点の <input id="cfg-warn" type="number" min="10" step="10"> m 手前</label>
+      <label>緊急：地点の <input id="cfg-emer" type="number" min="5" step="5"> m 手前で</label>
+      <label>緊急：時速 <input id="cfg-emer-speed" type="number" min="1" step="1"> km 以上なら</label>
+      <label>停止判定：地点から半径 <input id="cfg-radius" type="number" min="3" step="1"> m 以内</label>
+      <label>停止判定：時速 <input id="cfg-stop-speed" type="number" min="0" step="0.5"> km 以下が</label>
+      <label>停止判定：<input id="cfg-stop-sec" type="number" min="0" step="0.5"> 秒以上続く</label>
+      <label>進入方角との差が <input id="cfg-heading" type="number" min="5" max="180" step="5"> 度以内なら対象</label>
     </div>
-    <div id="state" class="state">未計測</div>
-    <dl class="facts">
-      <dt>緯度・経度</dt><dd id="f-pos">—</dd>
-      <dt>位置の誤差（端末の推定）</dt><dd id="f-acc">—</dd>
-      <dt>計算速度（直前の1点から）</dt><dd id="f-inst">—</dd>
-      <dt>進行方向</dt><dd id="f-hdg">—</dd>
-      <dt>更新の間隔</dt><dd id="f-int">—</dd>
-      <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
-      <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
-      <dt>GPS速度と計算速度の差（平均）</dt><dd id="f-diff">—</dd>
-    </dl>
+    <div class="buttons" style="margin-top:8px"><button id="btn-cfg-reset">初期値に戻す</button></div>
+    <p class="note">初期値は要件定義のとおりです。変更は次の運行から使われ、この端末に保存されます（本番のアプリでは運行管理者だけが変更できる想定です。この検証ページにはパスワードはありません）。</p>
   </section>
 
   <section class="card">
-    <h2>5. 地図（走った経路・停止した場所・登録した地点）</h2>
+    <h2>地図（走った経路・停止した場所・登録した地点）</h2>
     <div id="map"></div>
-    <p id="map-off" class="note" style="display:none">地図を読み込めませんでした（通信がない場合など）。計測と記録はそのまま行えます。</p>
-    <p class="note">四角の印が登録した地点です（橙＝右折、灰＝左折）。点線の円が停止とみなす範囲、赤い丸が停止した場所です。</p>
+    <p id="map-off" class="note" style="display:none">地図を読み込めませんでした（通信がない場合など）。運行と記録はそのまま行えます。</p>
+    <p class="note">四角の印が登録した地点です（橙＝右折、灰＝左折）。点線の円が停止判定の範囲、地点に向かう線が進入方角、赤い丸が停止した場所です。</p>
     <div class="table-wrap" style="margin-top:8px">
       <table>
         <thead><tr><th>停止の開始</th><th>停止時間</th><th>緯度</th><th>経度</th><th>誤差</th></tr></thead>
@@ -219,7 +213,7 @@
   </section>
 
   <section class="card">
-    <h2>6. ルートの登録</h2>
+    <h2>ルートの登録</h2>
     <div class="setting">
       <label for="route-name">ルートの名前</label>
       <input id="route-name" type="text" placeholder="例：〇〇線 上り" style="flex:1; min-width:10em">
@@ -245,27 +239,36 @@
   </section>
 
   <section class="card">
-    <h2>7. 受信の記録（新しい順・直近20件）</h2>
+    <h2>速度（検証用）</h2>
+    <div class="speeds">
+      <div class="big"><div class="label">端末が返す速度（GPS）</div>
+        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
+      <div class="big"><div class="label">緯度経度の動きから計算（直近約3秒）</div>
+        <div><span id="v-calc" class="value">—</span><span class="unit">km/h</span></div></div>
+    </div>
+    <div id="state" class="state">未計測</div>
+    <dl class="facts">
+      <dt>緯度・経度</dt><dd id="f-pos">—</dd>
+      <dt>位置の誤差（端末の推定）</dt><dd id="f-acc">—</dd>
+      <dt>計算速度（直前の1点から）</dt><dd id="f-inst">—</dd>
+      <dt>進行方向</dt><dd id="f-hdg">—</dd>
+      <dt>更新の間隔</dt><dd id="f-int">—</dd>
+      <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
+      <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
+      <dt>GPS速度と計算速度の差（平均）</dt><dd id="f-diff">—</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>受信の記録（検証用・新しい順・直近20件）</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>時刻</th><th>誤差m</th><th>GPS速度</th><th>計算(3秒)</th><th>計算(直前)</th><th>間隔s</th></tr></thead>
         <tbody id="log"></tbody>
       </table>
     </div>
-    <p class="note">すべての記録は「位置の記録をCSVで保存」で書き出せます。車の速度計やドラレコの速度と比べてください。</p>
   </section>
-
-  <section class="card">
-    <h2>使い方</h2>
-    <ol class="howto">
-      <li>Androidの「位置情報」をオンにし、Chromeでこのページを開きます（https で開く必要があります）。</li>
-      <li>「2. 運行」で路線を選び、便と乗務員番号を入れて「運行開始」を押します（位置情報の利用は「許可」）。どれかが空欄だと開始できません。</li>
-      <li>走ると、右左折地点の100m手前で予告し、30m手前で速度が出ていれば「止まってください」と警告します。通過すると「停止」「非停止」が記録されます。</li>
-      <li>停車中に「運行終了」を押し、判定の結果をCSVで保存します。</li>
-      <li>右左折地点は「6. ルートの登録」で追加・修正できます（地図をタップ、走った記録から追加、CSVの読み込み）。</li>
-    </ol>
-    <p class="note">位置の記録とルートはこの端末の中だけにあり、どこにも送信しません。</p>
-  </section>
+  </div>
 
 </main>
 
@@ -392,7 +395,7 @@ function onError(e) {
     2: "位置を特定できません。端末の位置情報がオンか、屋外にいるかを確認してください。",
     3: "位置の受信に時間がかかっています。屋外で少し待ってください。" }[e.code] || e.message;
   showMsg(m);
-  if (e.code === 1) mark("c-perm", false);
+  if (e.code === 1) $("perm").hidden = false;
 }
 
 // ---- 右左折地点での停止の判定（要件定義 AC-03〜AC-08） ----
@@ -450,7 +453,7 @@ function finishPass(p, idx, ps, hdgNow, C, rt) {
     : Math.abs(turned) > C.UTURN ? "Uターン" : turned > 0 ? "右折" : "左折";
   const stopped = ps.maxRun >= C.stopSec;
   const result = stopped ? "停止" : "非停止";
-  J.results.push({ t: ps.warnT, route: rt.name, trip: S.run.trip, crew: S.run.crew, idx, name: p.name, turn: p.turn,
+  J.results.push({ t: ps.warnT, route: rt.name, idx, name: p.name, turn: p.turn,
     result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned });
   renderResults();
   flash(stopped ? "ok" : "ng", `${letter(idx)} ${p.name}（${p.turn}）：${result}`);
@@ -474,9 +477,9 @@ function showAlert(kind, text) {
 }
 function renderResults() {
   $("btn-judge-csv").disabled = !J.results.length;
-  if (!J.results.length) { $("results").innerHTML = '<tr><td colspan="12" style="text-align:left">まだありません</td></tr>'; return; }
+  if (!J.results.length) { $("results").innerHTML = '<tr><td colspan="10" style="text-align:left">まだありません</td></tr>'; return; }
   $("results").innerHTML = J.results.slice().reverse().map(r =>
-    `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td>${esc(r.trip)}</td><td>${esc(r.crew)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
+    `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
     `<td class="${r.result === "停止" ? "res-ok" : "res-ng"}">${r.result}</td><td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
     `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td>` +
     `<td class="res-skip">${r.move}${r.turned == null ? "" : "（" + (r.turned > 0 ? "右" : "左") + Math.abs(r.turned).toFixed(0) + "°）"}</td></tr>`).join("");
@@ -491,14 +494,6 @@ function say(text, urgent) {
 function unlockVoice() { try { if ($("voice").checked) speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) { /* 対応していない端末 */ } }
 
 // ---- ルート（右左折地点の一覧）----
-// 模擬データの道（東へ300m → 南へ250m → 東へ）。地点の位置と模擬データの走る道を同じ計算で出す
-const SIM = { lat: 43.0600, lon: 141.3500, path: [[0, 0], [300, 0], [300, -250], [700, -250]] };
-SIM.mLat = 111320; SIM.mLon = 111320 * Math.cos(SIM.lat * Math.PI / 180);
-const simLL = (x, y) => ({ lat: SIM.lat + y / SIM.mLat, lon: SIM.lon + x / SIM.mLon });
-function simPoints() {   // 交差点1は止まってから右折／交差点2（左折先の横断歩道の手前）は減速が足りないまま左折／交差点3は逆向きで登録（警告しない）
-  return [["交差点1", "右折", 300, 0, 90], ["交差点2", "左折", 300 + 8, -250, 180], ["交差点3（逆向きで登録）", "右折", 500, -250, 270]]
-    .map(([name, turn, x, y, heading]) => ({ name, turn, ...simLL(x, y), heading }));
-}
 // 用意したルート（ページに組み込み、CSVを読み込まなくても選べる）。経路は OpenStreetMap の路線データから作成（2026-12-23）
 // heading は交差点に入る前の進む向き（北が0度）。左折の地点は左折先の横断歩道の手前（曲がり角から8m先。仮置き）
 // sim があるルートは「模擬データで試す」で走れる。plan は地点ごとの走り方
@@ -514,8 +509,6 @@ const PRESET_ROUTES = [
       {"name": "札幌環状線→西5丁目樽川通", "turn": "右折", "lat": 43.090167, "lon": 141.342981, "heading": 79},
       {"name": "西5丁目樽川通（左折）", "turn": "左折", "lat": 43.089268, "lon": 141.343305, "heading": 170}
   ] },
-  { id: "preset-sample", name: "模擬データ用のサンプル", points: simPoints(),
-    sim: { vmax: 40, plan: ["stop", "roll", "pass"], path: SIM.path.map(([x, y]) => { const q = simLL(x, y); return [q.lat, q.lon]; }) } },
   // 模擬1〜3：実際の道に沿った模擬データ（経路は OpenStreetMap の道路から作成。模擬3は以前のデモの走行記録の一部）
   { id: "preset-sim1", name: "模擬1 PCの位置から南下して左折（富士ソフトビル内）", points: [
       {"name": "ビル内の曲がり角（左折）", "turn": "左折", "lat": 35.7002, "lon": 139.77392, "heading": 180}
@@ -716,16 +709,11 @@ async function loadRouteCsv(file) {
 }
 
 // ---- 画面 ----
-function mark(id, ok, text) {
-  const el = $(id); el.className = ok == null ? "wait" : ok ? "ok" : "ng";
-  el.textContent = text || (ok == null ? "…" : ok ? "OK" : "NG");
-}
 function showMsg(t) { const m = $("msg"); m.textContent = t; m.style.display = t ? "block" : "none"; }
 
 function render(row, fix) {
-  mark("c-fix", true);
-  mark("c-speed", S.gpsSpeedSeen ? true : null, S.gpsSpeedSeen ? "OK" : "未着");
   if (!RT.addMode) showMsg("");
+  $("perm").hidden = true;   // 位置を受信できた＝許可されている
   $("v-gps").textContent = row.gps == null ? "—" : row.gps.toFixed(1);
   $("v-calc").textContent = row.win == null ? "—" : row.win.toFixed(1);
   const st = $("state");
@@ -752,7 +740,6 @@ function render(row, fix) {
       `<tr><td>${hms(s.t)}</td><td>${(s.dur || 0).toFixed(0)} 秒</td><td>${f6(s.lat)}</td><td>${f6(s.lon)}</td><td>±${s.acc.toFixed(0)} m</td></tr>`).join("");
   }
   drawMap(fix);
-  $("btn-csv").disabled = false;
   $("btn-from-track").disabled = S.rows.length < 20;
 }
 
@@ -795,8 +782,9 @@ async function keepAwake() {
   try { if ("wakeLock" in navigator) S.wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { /* 使えない端末もある */ }
 }
 function setRunning(on) {
-  $("btn-start").disabled = on; $("btn-sim").disabled = on; $("btn-stop").disabled = !on; $("route-sel").disabled = on;
-  $("trip").disabled = on; $("crew").disabled = on;
+  S.running = on;
+  const b = $("btn-run"); b.textContent = on ? "運行終了" : "運行開始"; b.classList.toggle("running", on);
+  $("route-sel").disabled = on;
   if (!on) $("state").textContent = S.rows.length ? "運行を終了しました" : "未計測";
 }
 // GPSを5秒以上受信できないときは、警告できない状態であることを表示する（FR-13）
@@ -807,16 +795,11 @@ function watchGps(on) {
   S.gpsTimer = setInterval(() => { $("gpswarn").hidden = Date.now() - (S.lastWall || S.startWall) <= 5000; }, 1000);
 }
 function start() {
-  // 路線・便・乗務員番号がそろわないと開始しない（AC-02）
-  const miss = [];
-  if (!curRoute()) miss.push("路線");
-  if (!$("trip").value.trim()) miss.push("便");
-  if (!$("crew").value.trim()) miss.push("乗務員番号");
-  if (miss.length) { showMsg(`運行を開始できません。${miss.join("・")}を入力してください。`); return; }
+  // 路線を選ばないと開始しない（AC-02。便・乗務員番号の入力は、今は使わない）
+  if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
   if (!window.isSecureContext) { showMsg("https で開いていないため、位置情報を使えません。https のURLで開き直してください。"); return; }
   if (!("geolocation" in navigator)) { showMsg("このブラウザは位置情報に対応していません。"); return; }
   setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true);
-  S.run = { trip: $("trip").value.trim(), crew: $("crew").value.trim() };
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -829,13 +812,12 @@ function stop() {
   watchGps(false); setRunning(false);
 }
 
-// ---- 模擬データ（スマホがなくても計算と画面を確かめるため） ----
-// 選んでいるルートに模擬データがあればそれで、なければ「模擬データ用のサンプル」で走る
+// ---- 模擬データ（スマホがなくても計算と画面を確かめるため。画面のボタンはなく、URLの末尾に ?sim=1 を付けて開くと、選んでいる路線で走る） ----
 function simulate() {
   setAddMode(false); reset(); setRunning(true); unlockVoice(); watchGps(true);
-  S.run = { trip: $("trip").value.trim() || "模擬", crew: $("crew").value.trim() || "0000" };
   const cur = curRoute();
-  const pr = PRESET_ROUTES.find(x => x.sim && cur && x.id === cur.id) || PRESET_ROUTES.find(x => x.id === "preset-sample");
+  const pr = PRESET_ROUTES.find(x => x.sim && cur && x.id === cur.id);
+  if (!pr) { setRunning(false); watchGps(false); showMsg("この路線には模擬データがありません（模擬1〜3の路線を選んでください）。"); return; }
   // 地点の位置と走る道を合わせるため、用意した内容に戻して使う
   const ri = RT.routes.findIndex(r => r.id === pr.id); RT.routes[ri] = presetCopy(pr);
   RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true);
@@ -895,43 +877,40 @@ function simulate() {
 }
 
 // ---- 記録のCSV ----
-function saveCsv() {
-  const head = ["時刻(UTC)", "時刻", "経過秒", "緯度", "経度", "誤差m", "高度m", "進行方向", "GPS速度kmh", "計算速度kmh_3秒", "計算速度kmh_直前", "更新間隔秒", "判定"];
-  const st = { stop: "停止", slow: "減速", move: "走行" };
-  download(`位置速度_${stamp()}.csv`, [head.join(",")].concat(S.rows.map(r => [r.time, r.local, r.sec.toFixed(1), f6(r.lat), f6(r.lon), f1(r.acc),
-    r.alt == null ? "" : r.alt.toFixed(1), r.hdg == null ? "" : r.hdg.toFixed(0), f1(r.gps), f1(r.win), f1(r.inst),
-    r.dt == null ? "" : r.dt.toFixed(2), st[r.state] || ""].join(","))));
-}
 function saveJudgeCsv() {
-  const head = ["日時", "路線", "便", "乗務員番号", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
-  download(`判定結果_${stamp()}.csv`, [head.join(",")].concat(J.results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route, r.trip, r.crew,
+  const head = ["日時", "路線", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
+  download(`判定結果_${stamp()}.csv`, [head.join(",")].concat(J.results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route,
     letter(r.idx), r.name, r.turn, r.result, f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.minD.toFixed(1), r.move,
     r.turned == null ? "" : r.turned.toFixed(0)].map(csvCell).join(","))));
 }
 
 // ---- 環境の確認 ----
+// 位置情報が許可されていれば「許可してください」の案内を消す
 async function checkPermission() {
   try {
     const r = await navigator.permissions.query({ name: "geolocation" });
-    const set = () => mark("c-perm", r.state === "granted" ? true : r.state === "denied" ? false : null,
-      { granted: "OK", denied: "NG", prompt: "未確認" }[r.state]);
+    const set = () => { $("perm").hidden = r.state === "granted"; };
     set(); r.onchange = set;
-  } catch (e) { mark("c-perm", null, "不明"); }
+  } catch (e) { /* 確かめられない端末では案内を出したままにする */ }
 }
 function checkEnv() {
-  mark("c-secure", window.isSecureContext);
-  mark("c-api", "geolocation" in navigator);
   checkPermission();
-  if (!window.isSecureContext) showMsg("https で開いていないため、この端末の位置情報は使えません（模擬データでの確認はできます）。");
+  if (!window.isSecureContext) showMsg("https で開いていないため、この端末の位置情報は使えません。https のURLで開き直してください。");
+  else if (!("geolocation" in navigator)) showMsg("このブラウザは位置情報に対応していません。");
 }
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && (S.watchId != null)) keepAwake();
 });
-$("btn-start").onclick = start;
-$("btn-stop").onclick = stop;
-$("btn-csv").onclick = saveCsv;
-$("btn-sim").onclick = simulate;
+$("btn-run").onclick = () => { if (S.running) stop(); else start(); };
+// タブ（運行／管理者）。地図は見えるようになってから大きさを合わせ直す
+function showTab(name) {
+  ["run", "admin"].forEach(t => { $("tab-" + t).setAttribute("aria-selected", t === name); $("panel-" + t).hidden = t !== name; });
+  if (name === "admin" && S.map) setTimeout(() => { S.map.invalidateSize(); drawPoints(!S.rows.length); }, 0);
+  try { localStorage.setItem("gps-tab", name); } catch (e) { /* 保存できない環境 */ }
+}
+$("tab-run").onclick = () => showTab("run");
+$("tab-admin").onclick = () => showTab("admin");
 $("btn-judge-csv").onclick = saveJudgeCsv;
 $("alert").onclick = () => { $("alert").hidden = true; };
 Object.values(CFG_IDS).forEach(id => $(id).addEventListener("change", () => { saveSettings(); drawPoints(); }));
@@ -960,6 +939,7 @@ loadRoutes();
 renderRoute();
 drawPoints(true);
 checkEnv();
+try { if (localStorage.getItem("gps-tab") === "admin") showTab("admin"); } catch (e) { /* 保存できない環境 */ }
 if (new URLSearchParams(location.search).get("sim") === "1") simulate();
 </script>
 </body>
