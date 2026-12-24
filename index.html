@@ -409,7 +409,7 @@ const hasHeading = p => p.heading != null && p.heading !== "" && isFinite(p.head
 function judgeFix(fix, spdKmh) {
   const rt = curRoute();
   if (!rt || !rt.points.length) { showNext(null, rt); return; }
-  const C = { ...JUDGE, ...settings(), ...(rt.judge || {}) };   // ルートごとに条件を変えられる（建物の中を歩く経路など）
+  const C = { ...JUDGE, ...settings(), ...(rt.judge || {}) };   // ルートの judge で、その路線だけ条件を変えられる
   const hdgCalc = headingBack(C.HEAD_BACK_M), hdgNow = hdgCalc != null ? hdgCalc : fix.hdg;
   let nearest = null;
   rt.points.forEach((p, idx) => {
@@ -513,12 +513,11 @@ const PRESET_ROUTES = [
       {"name": "西5丁目樽川通（左折）", "turn": "左折", "lat": 43.089268, "lon": 141.343305, "heading": 170}
   ] },
   // 模擬1〜3：実際の道に沿った模擬データ（経路は OpenStreetMap の道路から作成。模擬3は以前のデモの走行記録の一部）
-  { id: "preset-sim1", name: "模擬1 PCの位置から南下して左折（富士ソフトビル内）", points: [
-      {"name": "ビル内の曲がり角（左折）", "turn": "左折", "lat": 35.7002, "lon": 139.77392, "heading": 180}
+  { id: "preset-sim1", name: "模擬1 秋葉原 2nd BASE前→明神坂ガード（左折・右折）", points: [
+      {"name": "明神坂ガード西口の交差点（左折）", "turn": "左折", "lat": 35.699525, "lon": 139.773025, "heading": 190},
+      {"name": "明神坂ガード東口の交差点（右折）", "turn": "右折", "lat": 35.69944, "lon": 139.774348, "heading": 95}
   ],
-    // 建物の中を歩く短い経路なので、判定の範囲を歩く距離に合わせて小さくする
-    judge: { warnDist: 10, emerDist: 5, stopRadius: 3, HEAD_BACK_M: 4, NEAR_M: 30, RESET_M: 5 },
-    sim: { vmax: 4, stopBefore: 0.5, noise: 0.3, plan: ["stop"], path: [[35.700380, 139.773920], [35.700200, 139.773920], [35.700200, 139.774150]] } },
+    sim: { vmax: 5, plan: ["stop", "roll"], path: [[35.7004500, 139.7730910], [35.6998398, 139.7730053], [35.6996682, 139.7729676], [35.6996148, 139.7729552], [35.6995311, 139.7729368], [35.6995236, 139.7730540], [35.6995209, 139.7730989], [35.6994883, 139.7736351], [35.6994558, 139.7741708], [35.6994538, 139.7742032], [35.6994403, 139.7743484], [35.6993390, 139.7743728], [35.6988067, 139.7742961]] } },
   { id: "preset-sim2", name: "模擬2 新小岩駅南口 松島3丁目（右折・左折）", points: [
       {"name": "江戸川松島郵便局前の交差点（右折）", "turn": "右折", "lat": 35.710321, "lon": 139.859333, "heading": 285},
       {"name": "トキワ薬局前の交差点（左折）", "turn": "左折", "lat": 35.71077, "lon": 139.859374, "heading": 13}
