@@ -115,6 +115,23 @@
   #btn-run.running { background: var(--red); border-color: var(--red); }
   .perm { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--blue) 12%, transparent); font-weight: bold; margin-bottom: 10px; }
   .perm[hidden] { display: none; }
+  .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .rp-time { font-variant-numeric: tabular-nums; font-weight: bold; }
+  .rp-track { position: relative; margin-top: 6px; }
+  .rp-marks { position: relative; height: 14px; margin: 0 8px; }
+  .rp-marks span { position: absolute; top: 0; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; cursor: pointer; }
+  .rp-marks .pre { background: var(--amber); } .rp-marks .emer { background: var(--red); }
+  .rp-marks .ok { background: var(--green); } .rp-marks .ng { background: #7f1d1d; }
+  #rp-slider { width: 100%; margin: 0; }
+  .rp-event { min-height: 1.6em; margin-top: 6px; padding: 6px 10px; border-radius: 6px; font-weight: bold; }
+  .rp-event.pre { background: color-mix(in srgb, var(--amber) 20%, transparent); color: var(--amber); }
+  .rp-event.emer { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
+  .rp-event.ok { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+  .rp-event.ng { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+  #rp-events tr { cursor: pointer; }
+  #rp-events tr.future td { opacity: .45; }
+  #rp-events tr.now td { font-weight: bold; background: color-mix(in srgb, var(--blue) 10%, transparent); }
+  #replay[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -219,7 +236,38 @@
         <tbody id="runs"><tr><td colspan="8" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
-    <p class="note">「運行開始」から「運行終了」までの判定の記録と走った位置（1秒ごと）を、この端末のブラウザに保存しています（運行中も30秒ごとに保存）。保存から90日を過ぎた記録は、ページを開いたときに自動で削除します。「表示」を押すと、下の「判定の記録」とルートの登録の地図に、その運行の内容を出します。</p>
+    <p class="note">「運行開始」から「運行終了」までの判定の記録と走った位置（1秒ごと）を、この端末のブラウザに保存しています（運行中も30秒ごとに保存）。保存から90日を過ぎた記録は、ページを開いたときに自動で削除します。「表示」を押すと、下の「再生」でその運行を時間どおりに再生でき、「判定の記録」にその運行の判定を出します。</p>
+  </section>
+
+  <section class="card">
+    <h2>再生・地図</h2>
+    <p id="rp-title" class="note" style="margin:0 0 6px">「運行の記録」で「表示」を押すと、その運行の動きと判定を時間どおりに再生できます。この地図は、下のルートの登録でも使います。</p>
+    <div id="map-home-admin"></div>
+    <div id="replay" hidden>
+      <div class="rp-bar">
+        <button id="rp-play" class="primary">▶ 再生</button>
+        <label>速さ <select id="rp-speed"><option value="1">等倍</option><option value="2">2倍</option><option value="5">5倍</option><option value="10">10倍</option></select></label>
+        <span id="rp-time" class="rp-time">0:00 / 0:00</span>
+      </div>
+      <div class="rp-track">
+        <div id="rp-marks" class="rp-marks" aria-hidden="true"></div>
+        <input id="rp-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="再生する時刻">
+      </div>
+      <div id="rp-event" class="rp-event"></div>
+      <dl class="facts">
+        <dt>時刻</dt><dd id="rp-clock">—</dd>
+        <dt>速度（GPS／計算）</dt><dd id="rp-speedv">—</dd>
+        <dt>状態</dt><dd id="rp-state">—</dd>
+        <dt>位置の誤差</dt><dd id="rp-acc">—</dd>
+      </dl>
+      <div class="table-wrap" style="margin-top:8px">
+        <table>
+          <thead><tr><th>経過</th><th>時刻</th><th class="l">出来事</th></tr></thead>
+          <tbody id="rp-events"></tbody>
+        </table>
+      </div>
+      <p class="note">タイムラインの印：橙＝予告、赤＝緊急警告、緑＝停止、濃い赤＝非停止。出来事の行を押すと、その少し前から見られます。地図の灰色の線が運行全体、紫の線が再生した所までです。</p>
+    </div>
   </section>
 
   <section class="card">
@@ -261,8 +309,7 @@
 
   <section class="card">
     <h2>ルートの登録</h2>
-    <div id="map-home-admin"></div>
-    <p class="note">地図は「運行」の画面と同じものです。四角の印（橙＝右折、灰＝左折）をドラッグすると地点を動かせます。</p>
+    <p class="note">地点の追加・移動には、上の「再生・地図」の地図を使います（「運行」の画面と同じ地図です）。四角の印（橙＝右折、灰＝左折）をドラッグすると地点を動かせます。</p>
     <div class="setting">
       <label for="route-name">ルートの名前</label>
       <input id="route-name" type="text" placeholder="例：〇〇線 上り" style="flex:1; min-width:10em">
@@ -418,7 +465,7 @@ function onError(e) {
 }
 
 // ---- 右左折地点での停止の判定（要件定義 AC-03〜AC-08） ----
-const J = { passes: {}, results: [], bannerTimer: null, alertTimer: null };
+const J = { passes: {}, results: [], events: [], bannerTimer: null, alertTimer: null };
 const preText = p => p.turn === "右折" ? `この先、${p.name}を右折です。交差点中央で一時停止してください`
   : `この先、${p.name}を左折です。左折先の横断歩道の手前で一時停止してください`;
 const hasHeading = p => p.heading != null && p.heading !== "" && isFinite(p.heading);
@@ -439,6 +486,7 @@ function judgeFix(fix, spdKmh) {
       Object.assign(ps, { state: "approach", warnT: fix.t, entryHdg: hdgNow, emerChecked: false, emer: false,
         runStart: null, maxRun: 0, minSpd: null, minD: d, passSpd: spdKmh });
       showAlert("pre", preText(p)); say(preText(p));
+      J.events.push({ t: fix.t, kind: "pre", idx, name: p.name, turn: p.turn });
     }
     if (ps.state === "approach" || ps.state === "in") {
       if (d < ps.minD) { ps.minD = d; ps.passSpd = spdKmh; }      // 通過速度＝地点に一番近づいたときの速度
@@ -446,7 +494,10 @@ function judgeFix(fix, spdKmh) {
       // 緊急警告（AC-04）：30m手前に達した時点で時速15km以上
       if (!ps.emerChecked && d <= C.emerDist) {
         ps.emerChecked = true;
-        if (spdKmh != null && spdKmh >= C.emerSpeed) { ps.emer = true; showAlert("emer", "止まってください"); say("止まってください", true); }
+        if (spdKmh != null && spdKmh >= C.emerSpeed) {
+          ps.emer = true; showAlert("emer", "止まってください"); say("止まってください", true);
+          J.events.push({ t: fix.t, kind: "emer", idx, name: p.name, turn: p.turn, spd: spdKmh });
+        }
       }
       if (d <= C.stopRadius) {
         // 停止（AC-07）：半径20m以内で時速1km以下が1秒以上
@@ -456,7 +507,7 @@ function judgeFix(fix, spdKmh) {
           ps.maxRun = Math.max(ps.maxRun, (fix.t - ps.runStart) / 1000);
         } else ps.runStart = null;
       } else if (ps.state === "in") {
-        finishPass(p, idx, ps, hdgNow, C, rt);                      // 半径の外へ出た（AC-08）
+        finishPass(p, idx, ps, hdgNow, C, rt, fix.t);               // 半径の外へ出た（AC-08）
       } else if (d > C.warnDist + C.RESET_M) {
         ps.state = "far";                                           // 半径に入らずに離れた（隣の道など）。記録しない
       }
@@ -466,14 +517,15 @@ function judgeFix(fix, spdKmh) {
   });
   showNext(nearest, rt, C);
 }
-function finishPass(p, idx, ps, hdgNow, C, rt) {
+function finishPass(p, idx, ps, hdgNow, C, rt, t) {
   const turned = ps.entryHdg != null && hdgNow != null ? turnDiff(ps.entryHdg, hdgNow) : null;
   const move = turned == null ? "不明" : Math.abs(turned) < C.TURN_MIN ? "直進"
     : Math.abs(turned) > C.UTURN ? "Uターン" : turned > 0 ? "右折" : "左折";
   const stopped = ps.maxRun >= C.stopSec;
   const result = stopped ? "停止" : "非停止";
-  J.results.push({ t: ps.warnT, route: rt.name, idx, name: p.name, turn: p.turn,
+  J.results.push({ t: ps.warnT, endT: t, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon,
     result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned });
+  J.events.push({ t, kind: "result", idx, name: p.name, turn: p.turn, result, lat: p.lat, lon: p.lon });
   renderResults();
   flash(stopped ? "ok" : "ng", `${letter(idx)} ${p.name}（${p.turn}）：${result}`);
   ps.state = "done";
@@ -794,7 +846,7 @@ function drawMap(fix) {
 // ---- 開始・停止 ----
 function reset() {
   Object.assign(S, { rows: [], fixes: [], startT: null, gaps: 0, stopStart: null, stops: [], gpsSpeedSeen: false });
-  J.passes = {}; J.results = []; renderResults(); $("banner").className = "banner";
+  J.passes = {}; J.results = []; J.events = []; renderResults(); $("banner").className = "banner";
   $("log").innerHTML = ""; $("stops").innerHTML = '<tr><td colspan="5" style="text-align:left">まだありません</td></tr>';
   if (S.line) { S.line.setLatLngs([]); S.stopLayer.clearLayers(); }
   if (S.marker) { S.marker.remove(); S.marker = null; }
@@ -946,7 +998,7 @@ function beginRun(sim) {
 }
 async function saveRun(final) {
   const rec = RUNS.cur; if (!rec) return;
-  rec.results = J.results.slice(); rec.track = S.rows.map(trackRow);
+  rec.results = J.results.slice(); rec.events = J.events.slice(); rec.track = S.rows.map(trackRow);
   if (final) { rec.end = Date.now(); clearInterval(RUNS.timer); RUNS.cur = null; }
   try { await runStore("readwrite", st => st.put(rec)); if (final) await renderRuns(); }
   catch (e) { showMsg("運行の記録をこの端末に保存できませんでした（" + e.message + "）。"); }
@@ -977,21 +1029,110 @@ function showView() {
   $("results-title").textContent = v ? `選んだ運行：${new Date(v.start).toLocaleString("ja-JP", { hour12: false })} 開始、${v.routeName}${v.sim ? "（模擬）" : ""}` : "今の運行（運行中か、最後に終えた運行）";
   $("btn-view-clear").hidden = !v;
   renderResults();
+  replayInit(v);
+}
+
+// ---- 再生（保存した運行を、時間の経過どおりに地図と出来事で見せる） ----
+const RP = { run: null, t: 0, dur: 0, t0: 0, timer: null, events: [] };
+const mmss = sec => { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); };
+// 以前の記録には予告・緊急警告の時刻がないので、判定の記録から作る（予告の時刻で代用）
+function runEvents(run) {
+  if (run.events && run.events.length) return run.events.slice().sort((a, b) => a.t - b.t);
+  const ev = [];
+  run.results.forEach(r => {
+    ev.push({ t: r.t, kind: "pre", idx: r.idx, name: r.name, turn: r.turn });
+    if (r.emer) ev.push({ t: r.t, kind: "emer", idx: r.idx, name: r.name, turn: r.turn });
+    ev.push({ t: r.endT || r.t, kind: "result", idx: r.idx, name: r.name, turn: r.turn, result: r.result, lat: r.lat, lon: r.lon });
+  });
+  return ev.sort((a, b) => a.t - b.t);
+}
+// 地点の名前に右左折がすでに入っていれば、重ねて付けない
+const ptLabel = e => `${letter(e.idx)} ${e.name}${e.name.includes(e.turn) ? "" : "（" + e.turn + "）"}`;
+const evText = e => e.kind === "pre" ? `予告：${ptLabel(e)}`
+  : e.kind === "emer" ? `緊急警告「止まってください」：${letter(e.idx)} ${e.name}${e.spd != null ? "（時速" + e.spd.toFixed(0) + "km）" : ""}`
+  : `${ptLabel(e)}：${e.result}`;
+const evClass = e => e.kind === "result" ? (e.result === "停止" ? "ok" : "ng") : e.kind;
+// 時刻 T（ミリ秒）の位置の記録の番号（T以前で一番新しいもの）
+function trackIndex(tr, T) {
+  let lo = 0, hi = tr.length - 1;
+  if (!tr.length || T < tr[0].t) return 0;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tr[m].t <= T) lo = m; else hi = m - 1; }
+  return lo;
+}
+function replayInit(run) {
+  replayPause();
+  RP.run = run && run.track.length ? run : null;
+  $("replay").hidden = !RP.run;
+  $("rp-title").textContent = RP.run ? `再生中の運行：${new Date(run.start).toLocaleString("ja-JP", { hour12: false })} 開始、${run.routeName}${run.sim ? "（模擬）" : ""}`
+    : "「運行の記録」で「表示」を押すと、その運行の動きと判定を時間どおりに再生できます。この地図は、下のルートの登録でも使います。";
   if (!S.map) return;
   S.viewLayer.clearLayers();
-  if (v && v.track.length) {
-    const ll = v.track.map(r => [r.lat, r.lon]);
-    L.polyline(ll, { color: "#7c3aed", weight: 4, opacity: .85 }).addTo(S.viewLayer);
-    L.circleMarker(ll[0], { radius: 6, color: "#15803d", fillOpacity: .9 }).bindTooltip("開始").addTo(S.viewLayer);
-    S.map.fitBounds(L.latLngBounds(ll).pad(0.2), { maxZoom: 18 });
-  }
+  // 再生中は、今の運行の経路・停止の印・現在地を隠して、再生する運行だけを見せる
+  [S.line, S.stopLayer, S.marker, S.acc].forEach(l => { if (l) { if (RP.run) l.remove(); else l.addTo(S.map); } });
+  if (!RP.run) return;
+  const tr = run.track, ll = tr.map(r => [r.lat, r.lon]);
+  RP.t0 = tr[0].t; RP.dur = Math.max(1, (tr[tr.length - 1].t - RP.t0) / 1000);
+  RP.events = runEvents(run);
+  L.polyline(ll, { color: "#9aa6b4", weight: 4, opacity: .7, interactive: false }).addTo(S.viewLayer);
+  RP.prog = L.polyline([], { color: "#7c3aed", weight: 5, interactive: false }).addTo(S.viewLayer);
+  RP.pass = L.layerGroup().addTo(S.viewLayer);
+  RP.mk = L.circleMarker(ll[0], { radius: 8, color: "#fff", weight: 2, fillColor: "#7c3aed", fillOpacity: 1 }).addTo(S.viewLayer);
+  S.map.fitBounds(L.latLngBounds(ll).pad(0.2), { maxZoom: 18 });
+  $("rp-slider").max = RP.dur;
+  $("rp-marks").innerHTML = RP.events.map((e, i) => `<span class="${evClass(e)}" data-i="${i}" style="left:${(100 * (e.t - RP.t0) / 1000 / RP.dur).toFixed(2)}%" title="${esc(evText(e))}"></span>`).join("");
+  $("rp-events").innerHTML = RP.events.map((e, i) => `<tr data-i="${i}"><td>${mmss((e.t - RP.t0) / 1000)}</td><td>${hms(e.t)}</td><td class="l">${esc(evText(e))}</td></tr>`).join("")
+    || '<tr><td colspan="3" style="text-align:left">この運行には、予告や判定の出来事がありません</td></tr>';
+  replaySeek(0);
 }
+function replaySeek(sec) {
+  if (!RP.run) return;
+  RP.t = Math.max(0, Math.min(RP.dur, sec));
+  const tr = RP.run.track, T = RP.t0 + RP.t * 1000, i = trackIndex(tr, T), r = tr[i];
+  RP.prog.setLatLngs(tr.slice(0, i + 1).map(x => [x.lat, x.lon]));
+  RP.mk.setLatLng([r.lat, r.lon]);
+  $("rp-slider").value = RP.t;
+  $("rp-time").textContent = `${mmss(RP.t)} / ${mmss(RP.dur)}`;
+  $("rp-clock").textContent = hms(r.t);
+  $("rp-speedv").textContent = `${r.gps == null ? "—" : r.gps.toFixed(1)} ／ ${r.win == null ? "—" : r.win.toFixed(1)} km/h`;
+  $("rp-state").textContent = { stop: "停止中", slow: "減速中", move: "走行中" }[r.state] || "—";
+  $("rp-acc").textContent = r.acc == null ? "—" : "±" + r.acc.toFixed(1) + " m";
+  // 時刻Tまでに起きた出来事：通過した地点の印、直近の出来事の表示、一覧の強調
+  RP.pass.clearLayers();
+  let last = -1;
+  RP.events.forEach((e, k) => {
+    if (e.t > T) return;
+    last = k;
+    if (e.kind === "result") {
+      const at = e.lat != null ? [e.lat, e.lon] : (q => [q.lat, q.lon])(tr[trackIndex(tr, e.t)]);
+      L.circleMarker(at, { radius: 9, color: "#fff", weight: 2, fillColor: e.result === "停止" ? "#15803d" : "#c62828", fillOpacity: .95 })
+        .bindTooltip(evText(e)).addTo(RP.pass);
+    }
+  });
+  const ev = $("rp-event"), recent = last >= 0 && T - RP.events[last].t <= 6000 ? RP.events[last] : null;
+  ev.className = "rp-event" + (recent ? " " + evClass(recent) : ""); ev.textContent = recent ? evText(recent) : "";
+  [...$("rp-events").children].forEach(row => {
+    const k = +row.dataset.i; if (isNaN(k)) return;
+    row.className = k === last ? "now" : k > last ? "future" : "";
+  });
+}
+function replayPlay() {
+  if (!RP.run) return;
+  if (RP.t >= RP.dur) replaySeek(0);
+  $("rp-play").textContent = "❚❚ 一時停止";
+  clearInterval(RP.timer);
+  RP.timer = setInterval(() => {
+    const nt = RP.t + 0.1 * (+$("rp-speed").value || 1);
+    replaySeek(nt);
+    if (nt >= RP.dur) replayPause();
+  }, 100);
+}
+function replayPause() { clearInterval(RP.timer); RP.timer = null; $("rp-play").textContent = "▶ 再生"; }
 async function onRunsClick(e) {
   const b = e.target.closest("button[data-act]"), tr = e.target.closest("tr[data-run]"); if (!b || !tr) return;
   const r = RUNS.list.find(x => x.id === tr.dataset.run); if (!r) return;
   if (b.dataset.act === "view") {
     RUNS.view = r; showView();
-    $("results-title").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("rp-title").scrollIntoView({ behavior: "smooth", block: "start" });
   } else if (b.dataset.act === "del" && confirm("この運行の記録を削除しますか？")) {
     try { await runStore("readwrite", st => st.delete(r.id)); } catch (err) { showMsg("削除できませんでした（" + err.message + "）。"); }
     if (RUNS.view && RUNS.view.id === r.id) { RUNS.view = null; showView(); }
@@ -1034,6 +1175,11 @@ $("btn-judge-csv").onclick = saveJudgeCsv;
 $("btn-track-csv").onclick = saveTrackCsv;
 $("btn-view-clear").onclick = () => { RUNS.view = null; showView(); };
 $("runs").addEventListener("click", onRunsClick);
+$("rp-play").onclick = () => { if (RP.timer) replayPause(); else replayPlay(); };
+$("rp-slider").addEventListener("input", e => replaySeek(+e.target.value));
+const jumpTo = i => { const e = RP.events[i]; if (e) replaySeek((e.t - RP.t0) / 1000 - 3); };
+$("rp-events").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr) jumpTo(+tr.dataset.i); });
+$("rp-marks").addEventListener("click", e => { const m = e.target.closest("span[data-i]"); if (m) jumpTo(+m.dataset.i); });
 $("alert").onclick = () => { $("alert").hidden = true; };
 Object.values(CFG_IDS).forEach(id => $(id).addEventListener("change", () => { saveSettings(); drawPoints(); }));
 $("btn-cfg-reset").onclick = () => { for (const k in CFG_IDS) $(CFG_IDS[k]).value = DEFAULTS[k]; saveSettings(); drawPoints(); };
