@@ -164,6 +164,50 @@
     <div id="gpswarn" class="gpswarn" hidden>GPSを5秒以上受信できていません。警告できない状態です。</div>
     <div id="banner" class="banner"></div>
   </section>
+
+  <section class="card">
+    <h2>地図（走った経路・停止した場所・登録した地点）</h2>
+    <div id="map-home-run"><div id="map"></div></div>
+    <p id="map-off" class="note" style="display:none">地図を読み込めませんでした（通信がない場合など）。運行と記録はそのまま行えます。</p>
+    <p class="note">四角の印が登録した地点です（橙＝右折、灰＝左折）。点線の円が停止判定の範囲、地点に向かう線が進入方角、赤い丸が停止した場所です。</p>
+    <div class="table-wrap" style="margin-top:8px">
+      <table>
+        <thead><tr><th>停止の開始</th><th>停止時間</th><th>緯度</th><th>経度</th><th>誤差</th></tr></thead>
+        <tbody id="stops"><tr><td colspan="5" style="text-align:left">まだありません</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>速度（検証用）</h2>
+    <div class="speeds">
+      <div class="big"><div class="label">端末が返す速度（GPS）</div>
+        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
+      <div class="big"><div class="label">緯度経度の動きから計算（直近約3秒）</div>
+        <div><span id="v-calc" class="value">—</span><span class="unit">km/h</span></div></div>
+    </div>
+    <div id="state" class="state">未計測</div>
+    <dl class="facts">
+      <dt>緯度・経度</dt><dd id="f-pos">—</dd>
+      <dt>位置の誤差（端末の推定）</dt><dd id="f-acc">—</dd>
+      <dt>計算速度（直前の1点から）</dt><dd id="f-inst">—</dd>
+      <dt>進行方向</dt><dd id="f-hdg">—</dd>
+      <dt>更新の間隔</dt><dd id="f-int">—</dd>
+      <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
+      <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
+      <dt>GPS速度と計算速度の差（平均）</dt><dd id="f-diff">—</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>受信の記録（検証用・新しい順・直近20件）</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>時刻</th><th>誤差m</th><th>GPS速度</th><th>計算(3秒)</th><th>計算(直前)</th><th>間隔s</th></tr></thead>
+        <tbody id="log"></tbody>
+      </table>
+    </div>
+  </section>
   </div>
 
   <div id="panel-admin" class="tabpanel" role="tabpanel" hidden>
@@ -200,20 +244,9 @@
   </section>
 
   <section class="card">
-    <h2>地図（走った経路・停止した場所・登録した地点）</h2>
-    <div id="map"></div>
-    <p id="map-off" class="note" style="display:none">地図を読み込めませんでした（通信がない場合など）。運行と記録はそのまま行えます。</p>
-    <p class="note">四角の印が登録した地点です（橙＝右折、灰＝左折）。点線の円が停止判定の範囲、地点に向かう線が進入方角、赤い丸が停止した場所です。</p>
-    <div class="table-wrap" style="margin-top:8px">
-      <table>
-        <thead><tr><th>停止の開始</th><th>停止時間</th><th>緯度</th><th>経度</th><th>誤差</th></tr></thead>
-        <tbody id="stops"><tr><td colspan="5" style="text-align:left">まだありません</td></tr></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="card">
     <h2>ルートの登録</h2>
+    <div id="map-home-admin"></div>
+    <p class="note">地図は「運行」の画面と同じものです。四角の印（橙＝右折、灰＝左折）をドラッグすると地点を動かせます。</p>
     <div class="setting">
       <label for="route-name">ルートの名前</label>
       <input id="route-name" type="text" placeholder="例：〇〇線 上り" style="flex:1; min-width:10em">
@@ -238,36 +271,6 @@
     <p class="note">地点の位置は一時停止する位置です（右折＝交差点の中央、左折＝左折先の横断歩道の手前）。地図上で印をドラッグして動かせます。「進入方角」は交差点に入る前の進む向き（北が0度、東が90度、南が180度、西が270度）で、地図には地点に向かう線で表示します。空欄にすると、どの向きから来ても対象になります。CSVは要件定義の形式（point_id, route_id, seq, name, lat, lon, turn, heading）で保存・読み込みできます。「用意したルート」は最初からページに入っていて、どの端末でもすぐに選べます（削除はできません。直した内容はこの端末に保存され、「用意した内容に戻す」で元に戻せます）。自分で登録したルートはこの端末のブラウザに保存されます。別の端末で使うときは、CSVで保存して読み込んでください。</p>
   </section>
 
-  <section class="card">
-    <h2>速度（検証用）</h2>
-    <div class="speeds">
-      <div class="big"><div class="label">端末が返す速度（GPS）</div>
-        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
-      <div class="big"><div class="label">緯度経度の動きから計算（直近約3秒）</div>
-        <div><span id="v-calc" class="value">—</span><span class="unit">km/h</span></div></div>
-    </div>
-    <div id="state" class="state">未計測</div>
-    <dl class="facts">
-      <dt>緯度・経度</dt><dd id="f-pos">—</dd>
-      <dt>位置の誤差（端末の推定）</dt><dd id="f-acc">—</dd>
-      <dt>計算速度（直前の1点から）</dt><dd id="f-inst">—</dd>
-      <dt>進行方向</dt><dd id="f-hdg">—</dd>
-      <dt>更新の間隔</dt><dd id="f-int">—</dd>
-      <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
-      <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
-      <dt>GPS速度と計算速度の差（平均）</dt><dd id="f-diff">—</dd>
-    </dl>
-  </section>
-
-  <section class="card">
-    <h2>受信の記録（検証用・新しい順・直近20件）</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>時刻</th><th>誤差m</th><th>GPS速度</th><th>計算(3秒)</th><th>計算(直前)</th><th>間隔s</th></tr></thead>
-        <tbody id="log"></tbody>
-      </table>
-    </div>
-  </section>
   </div>
 
 </main>
@@ -906,7 +909,9 @@ $("btn-run").onclick = () => { if (S.running) stop(); else start(); };
 // タブ（運行／管理者）。地図は見えるようになってから大きさを合わせ直す
 function showTab(name) {
   ["run", "admin"].forEach(t => { $("tab-" + t).setAttribute("aria-selected", t === name); $("panel-" + t).hidden = t !== name; });
-  if (name === "admin" && S.map) setTimeout(() => { S.map.invalidateSize(); drawPoints(!S.rows.length); }, 0);
+  // 地図は1つだけ。開いているタブの入れ物へ移し、大きさを合わせ直す
+  $("map-home-" + name).appendChild($("map"));
+  if (S.map) setTimeout(() => { S.map.invalidateSize(); if (name === "admin" || !S.rows.length) drawPoints(!S.rows.length); }, 0);
   try { localStorage.setItem("gps-tab", name); } catch (e) { /* 保存できない環境 */ }
 }
 $("tab-run").onclick = () => showTab("run");
