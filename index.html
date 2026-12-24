@@ -238,6 +238,11 @@
         <tbody id="runs"><tr><td colspan="8" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
+    <div class="buttons" style="margin-top:8px">
+      <button id="btn-runs-export" disabled>すべての記録を書き出す</button>
+      <label class="filebtn">ファイルから読み込む<input id="run-file" type="file" accept=".json,application/json" multiple></label>
+    </div>
+    <p class="note">別の端末（PCなど）で見るときは、「書き出す」でできたファイル（.json）をメールやGoogleドライブなどで送り、その端末でこのページを開いて「ファイルから読み込む」を押してください。読み込んだ運行も、一覧・再生・CSV保存ができます。同じ運行をもう一度読み込んでも二重にはなりません。</p>
     <p class="note">「運行開始」から「運行終了」までの判定の記録と走った位置（1秒ごと）を、この端末のブラウザに保存しています（運行中も30秒ごとに保存）。保存から90日を過ぎた記録は、ページを開いたときに自動で削除します。「表示」を押すと、下の「再生」でその運行を時間どおりに再生でき、「判定の記録」にその運行の判定を出します。</p>
   </section>
 
@@ -1041,10 +1046,11 @@ async function renderRuns() {
   const dur = r => { const m = Math.round(((r.end || (r.track.length ? r.track[r.track.length - 1].t : r.start)) - r.start) / 60000); return m < 60 ? m + "分" : Math.floor(m / 60) + "時間" + (m % 60) + "分"; };
   $("runs").innerHTML = RUNS.list.length ? RUNS.list.map(r => {
     const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.length - ok;
-    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l">${esc(r.routeName)}${r.sim ? "（模擬）" : ""}</td>` +
+    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l">${esc(r.routeName)}${r.sim ? "（模擬）" : ""}${r.imported ? "（読込）" : ""}</td>` +
       `<td>${dur(r)}</td><td>${r.results.length}</td><td class="res-ok">${ok}</td><td class="res-ng">${ng}</td>` +
-      `<td><button data-act="view">表示</button> <button data-act="del">削除</button></td></tr>`;
+      `<td><button data-act="view">表示</button> <button data-act="export">書き出す</button> <button data-act="del">削除</button></td></tr>`;
   }).join("") : '<tr><td colspan="8" style="text-align:left">まだありません</td></tr>';
+  $("btn-runs-export").disabled = !RUNS.list.length;
 }
 async function purgeOldRuns() {
   const limit = Date.now() - KEEP_DAYS * 86400000;
@@ -1054,6 +1060,32 @@ async function purgeOldRuns() {
     if (old.length) await runStore("readwrite", st => { old.forEach(r => st.delete(r.id)); return null; });
   } catch (e) { /* IndexedDB が使えない環境 */ }
 }
+// 運行の記録をファイル（JSON）に書き出す：別の端末で「ファイルから読み込む」と、一覧・再生・CSV保存ができる
+const RUN_FORMAT = "gps-speed-check/runs-v1";
+function exportRuns(list) {
+  if (!list.length) return;
+  const name = list.length === 1 ? `運行記録_${stamp(list[0].start)}_${list[0].routeName.replace(/[\\/:*?"<>|\s]/g, "_")}.json` : `運行記録_${list.length}件_${stamp()}.json`;
+  const blob = new Blob([JSON.stringify({ format: RUN_FORMAT, exported: new Date().toISOString(), runs: list })], { type: "application/json" });
+  const a = document.createElement("a");
+  a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function importRuns(files) {
+  const ids = new Set(); let bad = 0;
+  for (const f of files) {
+    try {
+      const data = JSON.parse(await f.text());
+      const runs = Array.isArray(data) ? data : data.runs;
+      if (!Array.isArray(runs)) throw new Error("形式が違います");
+      const ok = runs.filter(r => r && r.id && isFinite(r.start) && Array.isArray(r.track) && Array.isArray(r.results));
+      bad += runs.length - ok.length;
+      await runStore("readwrite", st => { ok.forEach(r => st.put({ ...r, imported: true })); return null; });   // 同じ運行（同じid）は上書きなので二重にならない
+      ok.forEach(r => ids.add(r.id));
+    } catch (e) { bad++; }
+  }
+  await renderRuns();
+  showMsg(`${ids.size}件の運行の記録を読み込みました。` + (bad ? `読み込めなかったもの：${bad}件（このページで書き出したファイルか確認してください）。` : ""));
+}
+
 // 選んだ運行を、判定の記録の一覧と地図に出す
 function showView() {
   const v = RUNS.view;
@@ -1161,6 +1193,7 @@ function replayPause() { clearInterval(RP.timer); RP.timer = null; $("rp-play").
 async function onRunsClick(e) {
   const b = e.target.closest("button[data-act]"), tr = e.target.closest("tr[data-run]"); if (!b || !tr) return;
   const r = RUNS.list.find(x => x.id === tr.dataset.run); if (!r) return;
+  if (b.dataset.act === "export") { exportRuns([r]); return; }
   if (b.dataset.act === "view") {
     RUNS.view = r; showView();
     $("rp-title").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1208,6 +1241,8 @@ $("btn-judge-csv").onclick = saveJudgeCsv;
 $("btn-track-csv").onclick = saveTrackCsv;
 $("btn-view-clear").onclick = () => { RUNS.view = null; showView(); };
 $("runs").addEventListener("click", onRunsClick);
+$("btn-runs-export").onclick = () => exportRuns(RUNS.list);
+$("run-file").onchange = e => { const fs = [...e.target.files]; if (fs.length) importRuns(fs); e.target.value = ""; };
 $("rp-play").onclick = () => { if (RP.timer) replayPause(); else replayPlay(); };
 $("rp-slider").addEventListener("input", e => replaySeek(+e.target.value));
 const jumpTo = i => { const e = RP.events[i]; if (e) replaySeek((e.t - RP.t0) / 1000 - 3); };
