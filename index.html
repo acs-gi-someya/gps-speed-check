@@ -212,14 +212,30 @@
 
   <div id="panel-admin" class="tabpanel" role="tabpanel" hidden>
   <section class="card">
+    <h2>運行の記録</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>開始</th><th>終了</th><th class="l">路線</th><th>時間</th><th>通過</th><th>停止</th><th>非停止</th><th></th></tr></thead>
+        <tbody id="runs"><tr><td colspan="8" style="text-align:left">まだありません</td></tr></tbody>
+      </table>
+    </div>
+    <p class="note">「運行開始」から「運行終了」までの判定の記録と走った位置（1秒ごと）を、この端末のブラウザに保存しています（運行中も30秒ごとに保存）。保存から90日を過ぎた記録は、ページを開いたときに自動で削除します。「表示」を押すと、下の「判定の記録」とルートの登録の地図に、その運行の内容を出します。</p>
+  </section>
+
+  <section class="card">
     <h2>判定の記録</h2>
+    <p id="results-title" class="note" style="margin:0 0 6px">今の運行（運行中か、最後に終えた運行）</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>実際の動き（参考）</th></tr></thead>
         <tbody id="results"><tr><td colspan="10" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
-    <div class="buttons" style="margin-top:8px"><button id="btn-judge-csv" disabled>判定の記録をCSVで保存</button></div>
+    <div class="buttons" style="margin-top:8px">
+      <button id="btn-judge-csv" disabled>判定の記録をCSVで保存</button>
+      <button id="btn-track-csv" disabled>位置の記録をCSVで保存</button>
+      <button id="btn-view-clear" hidden>今の運行の表示に戻す</button>
+    </div>
     <ul class="howto note">
       <li>交差点に入る前の進む向きが地点の「進入方角」と45度以内で、地点の100m手前に来たら予告します（1回だけ）。向きが違うとき（隣の道や逆向き）は警告しません。</li>
       <li>地点の30m手前で時速15km以上なら、「止まってください」と緊急警告します。</li>
@@ -478,10 +494,13 @@ function showAlert(kind, text) {
   const a = $("alert"); a.className = "alert " + kind; a.textContent = text; a.hidden = false;
   clearTimeout(J.alertTimer); J.alertTimer = setTimeout(() => { a.hidden = true; }, kind === "emer" ? 4000 : 6000);
 }
+// 判定の記録の一覧：運行の記録で「表示」を選んでいればその運行、そうでなければ今の運行
+function viewing() { return RUNS.view || { results: J.results, track: S.rows.map(trackRow) }; }
 function renderResults() {
-  $("btn-judge-csv").disabled = !J.results.length;
-  if (!J.results.length) { $("results").innerHTML = '<tr><td colspan="10" style="text-align:left">まだありません</td></tr>'; return; }
-  $("results").innerHTML = J.results.slice().reverse().map(r =>
+  const list = viewing().results;
+  $("btn-judge-csv").disabled = !list.length; $("btn-track-csv").disabled = !viewing().track.length;
+  if (!list.length) { $("results").innerHTML = '<tr><td colspan="10" style="text-align:left">まだありません</td></tr>'; return; }
+  $("results").innerHTML = list.slice().reverse().map(r =>
     `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
     `<td class="${r.result === "停止" ? "res-ok" : "res-ng"}">${r.result}</td><td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
     `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td>` +
@@ -658,7 +677,7 @@ function download(name, lines) {
   const a = document.createElement("a");
   a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
+const stamp = t => { const d = t ? new Date(t) : new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
 function saveRouteCsv() {
   const rt = curRoute(); if (!rt) return;
   const lines = [ROUTE_HEAD.join(",")].concat(rt.points.map((p, i) => ["P" + String(i + 1).padStart(3, "0"), rt.routeId || rt.name, i + 1, p.name,
@@ -755,6 +774,7 @@ function initMap() {
   S.line = L.polyline([], { color: "#2563eb", weight: 4 }).addTo(S.map);
   S.stopLayer = L.layerGroup().addTo(S.map);
   S.pointLayer = L.layerGroup().addTo(S.map);
+  S.viewLayer = L.layerGroup().addTo(S.map);   // 運行の記録で選んだ運行の経路
   S.map.on("click", e => { if (RT.addMode) addPoint(e.latlng.lat, e.latlng.lng); });
 }
 function drawMap(fix) {
@@ -801,7 +821,7 @@ function start() {
   if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
   if (!window.isSecureContext) { showMsg("https で開いていないため、位置情報を使えません。https のURLで開き直してください。"); return; }
   if (!("geolocation" in navigator)) { showMsg("このブラウザは位置情報に対応していません。"); return; }
-  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true);
+  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false);
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -811,7 +831,7 @@ function stop() {
   if (S.simTimer) clearInterval(S.simTimer);
   S.watchId = null; S.simTimer = null;
   if (S.wakeLock) { S.wakeLock.release().catch(() => {}); S.wakeLock = null; }
-  watchGps(false); setRunning(false);
+  watchGps(false); setRunning(false); saveRun(true);
 }
 
 // ---- 模擬データ（スマホがなくても計算と画面を確かめるため。画面のボタンはなく、URLの末尾に ?sim=1 を付けて開くと、選んでいる路線で走る） ----
@@ -822,7 +842,7 @@ function simulate() {
   if (!pr) { setRunning(false); watchGps(false); showMsg("この路線には模擬データがありません（模擬1〜3の路線を選んでください）。"); return; }
   // 地点の位置と走る道を合わせるため、用意した内容に戻して使う
   const ri = RT.routes.findIndex(r => r.id === pr.id); RT.routes[ri] = presetCopy(pr);
-  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true);
+  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true); beginRun(true);
   const path = pr.sim.path.map(([lat, lon]) => ({ lat, lon }));
   const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i]));
   const total = cum[cum.length - 1];
@@ -879,11 +899,104 @@ function simulate() {
 }
 
 // ---- 記録のCSV ----
+const runStamp = () => RUNS.view ? stamp(RUNS.view.start) : stamp();
 function saveJudgeCsv() {
   const head = ["日時", "路線", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
-  download(`判定結果_${stamp()}.csv`, [head.join(",")].concat(J.results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route,
+  download(`判定結果_${runStamp()}.csv`, [head.join(",")].concat(viewing().results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route,
     letter(r.idx), r.name, r.turn, r.result, f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.minD.toFixed(1), r.move,
     r.turned == null ? "" : r.turned.toFixed(0)].map(csvCell).join(","))));
+}
+
+// 位置の記録のCSV（選んだ運行、または今の運行）
+function saveTrackCsv() {
+  const head = ["時刻", "緯度", "経度", "誤差m", "GPS速度kmh", "計算速度kmh_3秒", "状態"];
+  const st = { stop: "停止", slow: "減速", move: "走行" };
+  download(`位置_${runStamp()}.csv`, [head.join(",")].concat(viewing().track.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }),
+    f6(r.lat), f6(r.lon), f1(r.acc), f1(r.gps), f1(r.win), st[r.state] || ""].map(csvCell).join(","))));
+}
+
+// ---- 運行の記録（運行開始〜運行終了を、この端末のブラウザの IndexedDB に保存） ----
+const RUNS = { db: null, cur: null, timer: null, list: [], view: null };
+const KEEP_DAYS = 90;   // 保存から90日を過ぎた記録は削除する（要件定義 AC-11）
+const trackRow = r => ({ t: Date.parse(r.time), lat: r.lat, lon: r.lon, acc: r.acc, gps: r.gps, win: r.win, state: r.state });
+function runDb() {
+  if (RUNS.db) return Promise.resolve(RUNS.db);
+  return new Promise((res, rej) => {
+    if (!("indexedDB" in window)) { rej(new Error("IndexedDB が使えません")); return; }
+    const q = indexedDB.open("gps-runs", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("runs", { keyPath: "id" });
+    q.onsuccess = () => { RUNS.db = q.result; res(RUNS.db); };
+    q.onerror = () => rej(q.error);
+  });
+}
+async function runStore(mode, fn) {
+  const db = await runDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("runs", mode), req = fn(tx.objectStore("runs"));
+    tx.oncomplete = () => res(req ? req.result : undefined);
+    tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+  });
+}
+function beginRun(sim) {
+  const rt = curRoute();
+  RUNS.cur = { id: "run-" + Date.now(), start: Date.now(), end: null, routeId: rt.id, routeName: rt.name, sim: !!sim, settings: settings(), results: [], track: [] };
+  RUNS.view = null; showView();
+  clearInterval(RUNS.timer); RUNS.timer = setInterval(() => saveRun(false), 30000);
+  saveRun(false);
+}
+async function saveRun(final) {
+  const rec = RUNS.cur; if (!rec) return;
+  rec.results = J.results.slice(); rec.track = S.rows.map(trackRow);
+  if (final) { rec.end = Date.now(); clearInterval(RUNS.timer); RUNS.cur = null; }
+  try { await runStore("readwrite", st => st.put(rec)); if (final) await renderRuns(); }
+  catch (e) { showMsg("運行の記録をこの端末に保存できませんでした（" + e.message + "）。"); }
+}
+async function renderRuns() {
+  try { RUNS.list = (await runStore("readonly", st => st.getAll())) || []; } catch (e) { RUNS.list = []; }
+  RUNS.list.sort((a, b) => b.start - a.start);
+  const dt = t => new Date(t).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const dur = r => { const m = Math.round(((r.end || (r.track.length ? r.track[r.track.length - 1].t : r.start)) - r.start) / 60000); return m < 60 ? m + "分" : Math.floor(m / 60) + "時間" + (m % 60) + "分"; };
+  $("runs").innerHTML = RUNS.list.length ? RUNS.list.map(r => {
+    const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.length - ok;
+    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l">${esc(r.routeName)}${r.sim ? "（模擬）" : ""}</td>` +
+      `<td>${dur(r)}</td><td>${r.results.length}</td><td class="res-ok">${ok}</td><td class="res-ng">${ng}</td>` +
+      `<td><button data-act="view">表示</button> <button data-act="del">削除</button></td></tr>`;
+  }).join("") : '<tr><td colspan="8" style="text-align:left">まだありません</td></tr>';
+}
+async function purgeOldRuns() {
+  const limit = Date.now() - KEEP_DAYS * 86400000;
+  try {
+    const all = (await runStore("readonly", st => st.getAll())) || [];
+    const old = all.filter(r => (r.end || r.start) < limit);
+    if (old.length) await runStore("readwrite", st => { old.forEach(r => st.delete(r.id)); return null; });
+  } catch (e) { /* IndexedDB が使えない環境 */ }
+}
+// 選んだ運行を、判定の記録の一覧と地図に出す
+function showView() {
+  const v = RUNS.view;
+  $("results-title").textContent = v ? `選んだ運行：${new Date(v.start).toLocaleString("ja-JP", { hour12: false })} 開始、${v.routeName}${v.sim ? "（模擬）" : ""}` : "今の運行（運行中か、最後に終えた運行）";
+  $("btn-view-clear").hidden = !v;
+  renderResults();
+  if (!S.map) return;
+  S.viewLayer.clearLayers();
+  if (v && v.track.length) {
+    const ll = v.track.map(r => [r.lat, r.lon]);
+    L.polyline(ll, { color: "#7c3aed", weight: 4, opacity: .85 }).addTo(S.viewLayer);
+    L.circleMarker(ll[0], { radius: 6, color: "#15803d", fillOpacity: .9 }).bindTooltip("開始").addTo(S.viewLayer);
+    S.map.fitBounds(L.latLngBounds(ll).pad(0.2), { maxZoom: 18 });
+  }
+}
+async function onRunsClick(e) {
+  const b = e.target.closest("button[data-act]"), tr = e.target.closest("tr[data-run]"); if (!b || !tr) return;
+  const r = RUNS.list.find(x => x.id === tr.dataset.run); if (!r) return;
+  if (b.dataset.act === "view") {
+    RUNS.view = r; showView();
+    $("results-title").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else if (b.dataset.act === "del" && confirm("この運行の記録を削除しますか？")) {
+    try { await runStore("readwrite", st => st.delete(r.id)); } catch (err) { showMsg("削除できませんでした（" + err.message + "）。"); }
+    if (RUNS.view && RUNS.view.id === r.id) { RUNS.view = null; showView(); }
+    renderRuns();
+  }
 }
 
 // ---- 環境の確認 ----
@@ -903,7 +1016,9 @@ function checkEnv() {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && (S.watchId != null)) keepAwake();
+  if (document.visibilityState === "hidden" && RUNS.cur) saveRun(false);
 });
+window.addEventListener("pagehide", () => { if (RUNS.cur) saveRun(false); });
 $("btn-run").onclick = () => { if (S.running) stop(); else start(); };
 // タブ（運行／管理者）。地図は見えるようになってから大きさを合わせ直す
 function showTab(name) {
@@ -916,6 +1031,9 @@ function showTab(name) {
 $("tab-run").onclick = () => showTab("run");
 $("tab-admin").onclick = () => showTab("admin");
 $("btn-judge-csv").onclick = saveJudgeCsv;
+$("btn-track-csv").onclick = saveTrackCsv;
+$("btn-view-clear").onclick = () => { RUNS.view = null; showView(); };
+$("runs").addEventListener("click", onRunsClick);
 $("alert").onclick = () => { $("alert").hidden = true; };
 Object.values(CFG_IDS).forEach(id => $(id).addEventListener("change", () => { saveSettings(); drawPoints(); }));
 $("btn-cfg-reset").onclick = () => { for (const k in CFG_IDS) $(CFG_IDS[k]).value = DEFAULTS[k]; saveSettings(); drawPoints(); };
@@ -943,6 +1061,7 @@ loadRoutes();
 renderRoute();
 drawPoints(true);
 checkEnv();
+purgeOldRuns().then(renderRuns);
 try { if (localStorage.getItem("gps-tab") === "admin") showTab("admin"); } catch (e) { /* 保存できない環境 */ }
 if (new URLSearchParams(location.search).get("sim") === "1") simulate();
 </script>
