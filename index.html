@@ -199,22 +199,16 @@
 
   <section class="card">
     <h2>速度（検証用）</h2>
-    <div class="speeds">
-      <div class="big"><div class="label">端末が返す速度（GPS）</div>
-        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
-      <div class="big"><div class="label">緯度経度の動きから計算（直近約3秒）</div>
-        <div><span id="v-calc" class="value">—</span><span class="unit">km/h</span></div></div>
-    </div>
+    <div class="big"><div class="label">速度（GPS）</div>
+      <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
     <div id="state" class="state">未計測</div>
     <dl class="facts">
       <dt>緯度・経度</dt><dd id="f-pos">—</dd>
       <dt>位置の誤差（端末の推定）</dt><dd id="f-acc">—</dd>
-      <dt>計算速度（直前の1点から）</dt><dd id="f-inst">—</dd>
       <dt>進行方向</dt><dd id="f-hdg">—</dd>
       <dt>更新の間隔</dt><dd id="f-int">—</dd>
       <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
       <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
-      <dt>GPS速度と計算速度の差（平均）</dt><dd id="f-diff">—</dd>
     </dl>
   </section>
 
@@ -222,7 +216,7 @@
     <h2>受信の記録（検証用・新しい順・直近20件）</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>時刻</th><th>誤差m</th><th>GPS速度</th><th>計算(3秒)</th><th>計算(直前)</th><th>間隔s</th></tr></thead>
+        <thead><tr><th>時刻</th><th>誤差m</th><th>速度（GPS）</th><th>間隔s</th></tr></thead>
         <tbody id="log"></tbody>
       </table>
     </div>
@@ -263,7 +257,7 @@
       <div id="rp-event" class="rp-event"></div>
       <dl class="facts">
         <dt>時刻</dt><dd id="rp-clock">—</dd>
-        <dt>速度（GPS／計算）</dt><dd id="rp-speedv">—</dd>
+        <dt>速度（GPS）</dt><dd id="rp-speedv">—</dd>
         <dt>状態</dt><dd id="rp-state">—</dd>
         <dt>位置の誤差</dt><dd id="rp-acc">—</dd>
       </dl>
@@ -819,23 +813,19 @@ function render(row, fix) {
   if (!RT.addMode) showMsg("");
   showPerm(null);   // 位置を受信できた＝許可されている
   $("v-gps").textContent = row.gps == null ? "—" : row.gps.toFixed(1);
-  $("v-calc").textContent = row.win == null ? "—" : row.win.toFixed(1);
   const st = $("state");
   st.className = "state" + (row.state === "stop" ? " stop" : row.state === "move" ? " move" : "");
   st.textContent = row.state === "stop" ? "停止中（" + S.stopStart.dur.toFixed(0) + "秒）"
     : row.state === "slow" ? "減速中" : row.state === "move" ? "走行中" : "判定待ち";
   $("f-pos").textContent = f6(fix.lat) + ", " + f6(fix.lon);
   $("f-acc").textContent = "±" + fix.acc.toFixed(1) + " m";
-  $("f-inst").textContent = row.inst == null ? "—" : row.inst.toFixed(1) + " km/h";
   $("f-hdg").textContent = fix.hdg == null ? "—（停車中などは届きません）" : fix.hdg.toFixed(0) + "°";
   $("f-int").textContent = row.dt == null ? "—" : row.dt.toFixed(2) + " 秒";
   $("f-count").textContent = S.rows.length + " 回／" + row.sec.toFixed(0) + " 秒";
   $("f-gap").textContent = S.gaps + " 回";
-  const both = S.rows.filter(r => r.gps != null && r.win != null);
-  $("f-diff").textContent = both.length ? (both.reduce((a, r) => a + Math.abs(r.gps - r.win), 0) / both.length).toFixed(1) + " km/h（" + both.length + " 件）" : "—";
 
   const tr = document.createElement("tr");
-  tr.innerHTML = `<td>${row.local}</td><td>${f1(row.acc)}</td><td>${f1(row.gps)}</td><td>${f1(row.win)}</td><td>${f1(row.inst)}</td><td>${row.dt == null ? "" : row.dt.toFixed(2)}</td>`;
+  tr.innerHTML = `<td>${row.local}</td><td>${f1(row.acc)}</td><td>${f1(row.gps)}</td><td>${row.dt == null ? "" : row.dt.toFixed(2)}</td>`;
   const log = $("log"); log.prepend(tr);
   while (log.children.length > 20) log.lastChild.remove();
 
@@ -1156,7 +1146,7 @@ function replaySeek(sec) {
   $("rp-slider").value = RP.t;
   $("rp-time").textContent = `${mmss(RP.t)} / ${mmss(RP.dur)}`;
   $("rp-clock").textContent = hms(r.t);
-  $("rp-speedv").textContent = `${r.gps == null ? "—" : r.gps.toFixed(1)} ／ ${r.win == null ? "—" : r.win.toFixed(1)} km/h`;
+  $("rp-speedv").textContent = r.gps == null ? "—" : r.gps.toFixed(1) + " km/h";
   $("rp-state").textContent = { stop: "停止中", slow: "減速中", move: "走行中" }[r.state] || "—";
   $("rp-acc").textContent = r.acc == null ? "—" : "±" + r.acc.toFixed(1) + " m";
   // 時刻Tまでに起きた出来事：通過した地点の印、直近の出来事の表示、一覧の強調
