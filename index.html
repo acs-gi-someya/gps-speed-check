@@ -228,7 +228,7 @@
     <h2>運行の記録</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>開始</th><th>終了</th><th class="l">路線</th><th>時間</th><th>通過</th><th>停止</th><th>非停止</th><th></th></tr></thead>
+        <thead><tr><th>開始</th><th>終了</th><th class="l">ファイル名</th><th>時間</th><th>通過</th><th>停止</th><th>非停止</th><th></th></tr></thead>
         <tbody id="runs"><tr><td colspan="8" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
@@ -1036,7 +1036,7 @@ async function renderRuns() {
   const dur = r => { const m = Math.round(((r.end || (r.track.length ? r.track[r.track.length - 1].t : r.start)) - r.start) / 60000); return m < 60 ? m + "分" : Math.floor(m / 60) + "時間" + (m % 60) + "分"; };
   $("runs").innerHTML = RUNS.list.length ? RUNS.list.map(r => {
     const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.length - ok;
-    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l">${esc(r.routeName)}${r.sim ? "（模擬）" : ""}${r.imported ? "（読込）" : ""}</td>` +
+    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l" title="${esc(r.routeName)}">${esc(r.fileName || runFileName(r))}</td>` +
       `<td>${dur(r)}</td><td>${r.results.length}</td><td class="res-ok">${ok}</td><td class="res-ng">${ng}</td>` +
       `<td><button data-act="view">表示</button> <button data-act="export">書き出す</button> <button data-act="del">削除</button></td></tr>`;
   }).join("") : '<tr><td colspan="8" style="text-align:left">まだありません</td></tr>';
@@ -1052,9 +1052,11 @@ async function purgeOldRuns() {
 }
 // 運行の記録をファイル（JSON）に書き出す：別の端末で「ファイルから読み込む」と、一覧・再生・CSV保存ができる
 const RUN_FORMAT = "gps-speed-check/runs-v1";
+// 1件の運行を書き出すときのファイル名（運行の記録の一覧の「ファイル名」にも使う）
+const runFileName = r => `運行記録_${stamp(r.start)}_${r.routeName.replace(/[\\/:*?"<>|\s]/g, "_")}.json`;
 function exportRuns(list) {
   if (!list.length) return;
-  const name = list.length === 1 ? `運行記録_${stamp(list[0].start)}_${list[0].routeName.replace(/[\\/:*?"<>|\s]/g, "_")}.json` : `運行記録_${list.length}件_${stamp()}.json`;
+  const name = list.length === 1 ? runFileName(list[0]) : `運行記録_${list.length}件_${stamp()}.json`;
   const blob = new Blob([JSON.stringify({ format: RUN_FORMAT, exported: new Date().toISOString(), runs: list })], { type: "application/json" });
   const a = document.createElement("a");
   a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -1068,7 +1070,7 @@ async function importRuns(files) {
       if (!Array.isArray(runs)) throw new Error("形式が違います");
       const ok = runs.filter(r => r && r.id && isFinite(r.start) && Array.isArray(r.track) && Array.isArray(r.results));
       bad += runs.length - ok.length;
-      await runStore("readwrite", st => { ok.forEach(r => st.put({ ...r, imported: true })); return null; });   // 同じ運行（同じid）は上書きなので二重にならない
+      await runStore("readwrite", st => { ok.forEach(r => st.put({ ...r, imported: true, fileName: f.name })); return null; });   // 同じ運行（同じid）は上書きなので二重にならない
       ok.forEach(r => ids.add(r.id));
     } catch (e) { bad++; }
   }
