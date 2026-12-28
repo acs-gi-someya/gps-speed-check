@@ -136,7 +136,17 @@
   #replay[hidden] { display: none; }
   .cam-box { margin-top: 8px; max-width: 360px; }
   #cam-video, #clip-player, #rp-clip { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; display: block; }
-  #cam-video.mirror { transform: scaleX(-1); }
+  .cam-wrap { position: relative; }
+  .cam-wrap.mirror { transform: scaleX(-1); }
+  #cam-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .ai-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; min-height: 1.8em; }
+  .ai-badges span { padding: 2px 8px; border-radius: 999px; font-size: 13px; font-weight: bold; background: color-mix(in srgb, var(--sub) 14%, transparent); }
+  .ai-badges .warn { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+  .ai-badges .sig-red { background: #c62828; color: #fff; } .ai-badges .sig-yellow { background: #f2b705; color: #1d2733; }
+  .ai-badges .sig-green { background: #0f9d8a; color: #fff; }
+  .rp-marks .drv { background: #7c3aed; } .rp-marks .sig { background: #0f9d8a; }
+  .rp-event.drv { background: color-mix(in srgb, #7c3aed 16%, transparent); color: #7c3aed; }
+  .rp-event.sig { background: color-mix(in srgb, #0f9d8a 16%, transparent); color: #0f9d8a; }
   .cam-state { font-size: 13px; margin-top: 4px; font-weight: bold; }
   .cam-state.rec { color: var(--red); }
   #clip-box[hidden], #rp-clip-box[hidden] { display: none; }
@@ -194,7 +204,14 @@
     <h2>カメラ</h2>
     <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
     <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映し、右左折地点の予告（100m手前）からアウトカメラ（前方）に切り替えて録画します。判定が終わるとインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
-    <div class="cam-box"><video id="cam-video" playsinline muted></video><div id="cam-state" class="cam-state">運行を開始すると起動します</div></div>
+    <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色）</label>
+    <div class="cam-box">
+      <div id="cam-wrap" class="cam-wrap"><video id="cam-video" playsinline muted></video><canvas id="cam-ov"></canvas></div>
+      <div id="cam-state" class="cam-state">運行を開始すると起動します</div>
+      <div id="ai-state" class="note" style="margin:2px 0 0"></div>
+      <div id="ai-badges" class="ai-badges"></div>
+    </div>
+    <p class="note">AIはこのスマホのブラウザの中で動き、映像を外へ送りません（最初に使うとき、AIのモデル約8MBを読み込みます）。検知は試作の基準で、誤検知や見逃しがあります。音声では知らせず、運行の記録の出来事として残します。</p>
   </section>
 
   <section class="card">
@@ -290,7 +307,7 @@
     <p id="results-title" class="note" style="margin:0 0 6px">今の運行（運行中か、最後に終えた運行）</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>映像</th><th>実際の動き（参考）</th></tr></thead>
+        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>信号（AI）</th><th>映像</th><th>実際の動き（参考）</th></tr></thead>
         <tbody id="results"><tr><td colspan="10" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
@@ -535,6 +552,7 @@ function judgeFix(fix, spdKmh) {
     }
     if (ps.state === "approach" || ps.state === "in") {
       if (d < ps.minD) { ps.minD = d; ps.passSpd = spdKmh; }      // 通過速度＝地点に一番近づいたときの速度
+      if (AI.sigState) ps.signal = AI.sigState;                     // 地点に近づく間に、AIが最後に見た信号の色
       if (spdKmh != null) ps.minSpd = ps.minSpd == null ? spdKmh : Math.min(ps.minSpd, spdKmh);
       // 緊急警告（AC-04）：30m手前に達した時点で時速15km以上
       if (!ps.emerChecked && d <= C.emerDist) {
@@ -570,7 +588,7 @@ function finishPass(p, idx, ps, hdgNow, C, rt, t) {
   const stopped = ps.maxRun >= C.stopSec;
   const result = stopped ? "停止" : "非停止";
   J.results.push({ t: ps.warnT, endT: t, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon,
-    result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned });
+    result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned, signal: ps.signal || null });
   const ev = { t, kind: "result", idx, name: p.name, turn: p.turn, result, lat: p.lat, lon: p.lon };
   J.events.push(ev);
   camPassEnd(p.id, { result, res: J.results[J.results.length - 1], ev, label: `${letter(idx)} ${p.name}` });   // 非停止なら録画を残す
@@ -599,11 +617,11 @@ function viewing() { return RUNS.view || { results: J.results, track: S.rows.map
 function renderResults() {
   const list = viewing().results;
   $("btn-judge-csv").disabled = !list.length; $("btn-track-csv").disabled = !viewing().track.length;
-  if (!list.length) { $("results").innerHTML = '<tr><td colspan="10" style="text-align:left">まだありません</td></tr>'; return; }
+  if (!list.length) { $("results").innerHTML = '<tr><td colspan="12" style="text-align:left">まだありません</td></tr>'; return; }
   $("results").innerHTML = list.slice().reverse().map(r =>
     `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
     `<td class="${r.result === "停止" ? "res-ok" : "res-ng"}">${r.result}</td><td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
-    `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td>` +
+    `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td><td>${r.signal || ""}</td>` +
     `<td>${r.clipId ? `<button data-clip="${r.clipId}" data-label="${esc(letter(r.idx) + " " + r.name)}">再生</button>` : ""}</td>` +
     `<td class="res-skip">${r.move}${r.turned == null ? "" : "（" + (r.turned > 0 ? "右" : "左") + Math.abs(r.turned).toFixed(0) + "°）"}</td></tr>`).join("");
 }
@@ -999,9 +1017,9 @@ function simulate() {
 // ---- 記録のCSV ----
 const runStamp = () => RUNS.view ? stamp(RUNS.view.start) : stamp();
 function saveJudgeCsv() {
-  const head = ["日時", "路線", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
+  const head = ["日時", "路線", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "信号（AI）", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
   download(`判定結果_${runStamp()}.csv`, [head.join(",")].concat(viewing().results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route,
-    letter(r.idx), r.name, r.turn, r.result, f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.minD.toFixed(1), r.move,
+    letter(r.idx), r.name, r.turn, r.result, f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.signal || "", r.minD.toFixed(1), r.move,
     r.turned == null ? "" : r.turned.toFixed(0)].map(csvCell).join(","))));
 }
 
@@ -1150,9 +1168,11 @@ function runEvents(run) {
 // 地点の名前に右左折がすでに入っていれば、重ねて付けない
 const ptLabel = e => `${letter(e.idx)} ${e.name}${e.name.includes(e.turn) ? "" : "（" + e.turn + "）"}`;
 const evText = e => e.kind === "pre" ? `予告：${ptLabel(e)}`
+  : e.kind === "driver" ? `運転手（AI）：${AI_ACT[e.act] || e.act}${e.end ? "（" + Math.max(1, Math.round((e.end - e.t) / 1000)) + "秒）" : ""}`
+  : e.kind === "signal" ? `信号（AI）：${e.color}`
   : e.kind === "emer" ? `緊急警告「止まってください」：${letter(e.idx)} ${e.name}${e.spd != null ? "（時速" + e.spd.toFixed(0) + "km）" : ""}`
   : `${ptLabel(e)}：${e.result}`;
-const evClass = e => e.kind === "result" ? (e.result === "停止" ? "ok" : "ng") : e.kind;
+const evClass = e => e.kind === "result" ? (e.result === "停止" ? "ok" : "ng") : e.kind === "driver" ? "drv" : e.kind === "signal" ? "sig" : e.kind;
 // 時刻 T（ミリ秒）の位置の記録の番号（T以前で一番新しいもの）
 function trackIndex(tr, T) {
   let lo = 0, hi = tr.length - 1;
@@ -1262,7 +1282,8 @@ function camUse(face) {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 640 }, height: { ideal: 480 } } });
       if (!S.running) { s.getTracks().forEach(t => t.stop()); return; }
       CAM.stream = s; CAM.face = face; CAM.err = "";
-      const v = $("cam-video"); v.srcObject = s; v.classList.toggle("mirror", face === "user"); await v.play().catch(() => {});
+      const v = $("cam-video"); v.srcObject = s; $("cam-wrap").classList.toggle("mirror", face === "user"); await v.play().catch(() => {});
+      aiOnCamera(face);
       camState(face === "user" ? "インカメラ（運転手）を映しています" : "アウトカメラ（前方）を映しています");
     } catch (e) {
       CAM.err = e.name === "NotAllowedError" ? "カメラの利用が許可されていません" : "カメラを開けませんでした（" + (e.name || "") + "）";
@@ -1320,7 +1341,7 @@ function camStopRec(ngList) {
 }
 // 運行終了：判定が終わっていない地点の録画は捨て、カメラを止める
 function camFinish() {
-  CAM.passes.clear();
+  CAM.passes.clear(); aiStop();
   return camStopRec([]).then(() => CAM.queue).then(() => { camStopStream(); camState("運行を開始すると起動します"); });
 }
 // 残した映像を再生する
@@ -1333,6 +1354,190 @@ async function playClip(id, label, box, title, player) {
     $(title).textContent = `${label}（${new Date(c.t).toLocaleTimeString("ja-JP", { hour12: false })}〜、${((c.end - c.t) / 1000).toFixed(0)}秒）`;
     $(box).hidden = false; v.play().catch(() => {});
   } catch (e) { showMsg("映像を読み込めませんでした（" + e.message + "）。"); }
+}
+
+// ---- AI（インカメラ：運転手の不適切な動作、アウトカメラ：信号の色）。MediaPipe をブラウザの中で動かす ----
+// 判定の基準は試作の値（実際の映像で調整が要る）
+const AIT = {
+  STEP_MS: 250,      // 何ミリ秒おきに調べるか
+  BASE_SEC: 5,       // インカメラに切り替えてからこの秒数の顔の向きを「ふだん」とする（スマホの置き方で変わるため）
+  YAW_DEG: 25,       // ふだんの顔の向きから左右にこの角度以上それたら、よそ見
+  PITCH_DEG: 25,     // ふだんの顔の向きから上下にこの角度以上それたら、よそ見（下を向く・見上げる）
+  EYE_CLOSED: 0.5,   // 目を閉じているとみなす値（0〜1）
+  HOLD: { sleep: 1.5, look: 2, noface: 3, phone: 1.5 },   // この秒数以上続いたら出来事として残す
+  END_SEC: 1,        // 条件に当てはまらない状態がこの秒数続いたら、出来事が終わったとする
+  PHONE_SCORE: 0.45, // スマホとみなす確からしさ
+  TL_SCORE: 0.3,     // 信号機とみなす確からしさ
+  LIT_V: 0.55, LIT_S: 0.35,   // 光っている色とみなす明るさ・鮮やかさ（0〜1）
+};
+const AI_ACT = { sleep: "目を閉じている（居眠りの疑い）", look: "よそ見", noface: "顔が見えない（よそ見・振り返り）", phone: "スマホを持っている" };
+const MP_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
+const MP_MODEL = {
+  face: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+  obj: "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite",
+};
+const AI = { load: null, face: null, obj: null, timer: null, busy: false, tick: 0, face0: 0, base: [], baseYaw: null, basePitch: null,
+  since: {}, off: {}, active: {}, sig: [], sigState: null, sigSeen: 0, lastDraw: [] };
+const aiOn = () => $("ai-on").checked;
+function aiMsg(t) { $("ai-state").textContent = t; }
+// モデルを読み込む（最初の1回だけ。GPUで動かせない端末はCPUで動かす）
+function aiLoad() {
+  if (AI.load) return AI.load;
+  AI.load = (async () => {
+    aiMsg("AIのモデルを読み込んでいます…");
+    const mp = await import(MP_BASE + "/vision_bundle.mjs");
+    const fs = await mp.FilesetResolver.forVisionTasks(MP_BASE + "/wasm");
+    const make = async delegate => {
+      AI.face = await mp.FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: MP_MODEL.face, delegate }, runningMode: "VIDEO", numFaces: 1,
+        outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+      AI.obj = await mp.ObjectDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: MP_MODEL.obj, delegate }, runningMode: "VIDEO",
+        scoreThreshold: 0.25, maxResults: 6, categoryAllowlist: ["traffic light", "cell phone"] });
+    };
+    // GPUで動かせない端末では、準備が終わらないまま止まることがあるため、10秒で見切ってCPUで動かす
+    const timeout = new Promise((_, j) => setTimeout(() => j(new Error("GPUの準備が終わりません")), 10000));
+    try { await Promise.race([make("GPU"), timeout]); } catch (e) { AI.face = AI.obj = null; await make("CPU"); }
+    aiMsg("AIで検知しています");
+  })().catch(e => { AI.load = null; aiMsg("AIを読み込めませんでした（" + (e.message || e) + "）。通信状態を確かめてください"); throw e; });
+  return AI.load;
+}
+// カメラが切り替わったら：インカメラなら運転手、アウトカメラなら信号を調べる
+function aiOnCamera(face) {
+  aiEndAll(Date.now());
+  AI.sig = []; AI.sigState = null; AI.sigSeen = 0;
+  if (face === "user") { AI.face0 = Date.now(); AI.base = []; }
+  aiBadges();
+  if (!aiOn()) { aiMsg(""); return; }
+  aiLoad().then(() => { if (!AI.timer) AI.timer = setInterval(aiTick, AIT.STEP_MS); }).catch(() => {});
+}
+function aiStop() { clearInterval(AI.timer); AI.timer = null; aiEndAll(Date.now()); AI.sigState = null; aiDraw([]); aiBadges(); }
+async function aiTick() {
+  const v = $("cam-video");
+  if (AI.busy || !AI.face || !CAM.stream || !aiOn() || v.readyState < 2 || !v.videoWidth) return;
+  AI.busy = true;
+  try {
+    const now = Date.now(), ts = performance.now();
+    if (CAM.face === "user") aiDriver(v, ts, now); else aiSignal(v, ts, now);
+  } catch (e) { aiMsg("AIの処理でエラーが出ました（" + (e.message || e) + "）"); }
+  AI.busy = false;
+}
+// 運転手：目の閉じ具合と顔の向き（顔のモデル）、手に持ったスマホ（物を見つけるモデル）
+function aiDriver(v, ts, now) {
+  const W = v.videoWidth, H = v.videoHeight, boxes = [];
+  const fr = AI.face.detectForVideo(v, ts);
+  let face = null;
+  if (fr.faceLandmarks && fr.faceLandmarks.length) {
+    let a = 1, b = 1, c = 0, d = 0; fr.faceLandmarks[0].forEach(q => { a = Math.min(a, q.x); b = Math.min(b, q.y); c = Math.max(c, q.x); d = Math.max(d, q.y); });
+    const cats = fr.faceBlendshapes?.[0]?.categories || [], sc = n => cats.find(k => k.categoryName === n)?.score ?? 0;
+    const m = fr.facialTransformationMatrixes?.[0]?.data;
+    const yaw = m ? Math.asin(Math.max(-1, Math.min(1, -m[2]))) * 180 / Math.PI : 0, pitch = m ? Math.atan2(m[6], m[10]) * 180 / Math.PI : 0;
+    face = { blink: (sc("eyeBlinkLeft") + sc("eyeBlinkRight")) / 2, yaw, pitch };
+    boxes.push({ x: a * W, y: b * H, w: (c - a) * W, h: (d - b) * H, color: "#2563eb", text: `目 ${(face.blink * 100).toFixed(0)}%` });
+    if (now - AI.face0 < AIT.BASE_SEC * 1000) AI.base.push([yaw, pitch]);
+  }
+  // 「ふだん」の顔の向き：切り替えてから BASE_SEC 秒の中央値
+  if (AI.base.length >= 5 && now - AI.face0 >= AIT.BASE_SEC * 1000 && AI.baseYaw == null) {
+    const med = arr => arr.slice().sort((x, y) => x - y)[Math.floor(arr.length / 2)];
+    AI.baseYaw = med(AI.base.map(x => x[0])); AI.basePitch = med(AI.base.map(x => x[1]));
+  }
+  if (AI.tick++ % 2 === 0) {   // スマホは2回に1回調べる（処理を軽くするため）
+    const od = AI.obj.detectForVideo(v, ts);
+    AI.phone = (od.detections || []).filter(d => d.categories[0].categoryName === "cell phone" && d.categories[0].score >= AIT.PHONE_SCORE)
+      .map(d => ({ x: d.boundingBox.originX, y: d.boundingBox.originY, w: d.boundingBox.width, h: d.boundingBox.height, color: "#c62828", text: "スマホ" }));
+  }
+  boxes.push(...(AI.phone || []));
+  const based = AI.baseYaw != null;
+  aiCond("sleep", !!face && face.blink >= AIT.EYE_CLOSED, now);
+  aiCond("look", !!face && based && (Math.abs(turnDiff(AI.baseYaw, face.yaw)) >= AIT.YAW_DEG || Math.abs(face.pitch - AI.basePitch) >= AIT.PITCH_DEG), now);
+  aiCond("noface", !face && based, now);
+  aiCond("phone", !!(AI.phone && AI.phone.length), now);
+  aiDraw(boxes, W, H);
+  aiMsg(based ? "AIで検知しています（運転手）" : "AIで検知しています（運転手：ふだんの顔の向きを測っています）");
+  aiBadges();
+}
+// 条件が HOLD 秒続いたら出来事を始め、END_SEC 秒当てはまらなくなったら終える
+function aiCond(act, on, now) {
+  if (on) {
+    AI.off[act] = 0;
+    if (!AI.since[act]) AI.since[act] = now;
+    if (!AI.active[act] && now - AI.since[act] >= AIT.HOLD[act] * 1000 && S.running) {
+      const ev = { t: AI.since[act], kind: "driver", act };
+      AI.active[act] = ev; J.events.push(ev);
+    }
+  } else {
+    AI.since[act] = 0;
+    if (AI.active[act]) {
+      if (!AI.off[act]) AI.off[act] = now;
+      if (now - AI.off[act] >= AIT.END_SEC * 1000) { AI.active[act].end = AI.off[act]; AI.active[act] = null; AI.off[act] = 0; }
+    }
+  }
+}
+function aiEndAll(now) {
+  Object.keys(AI.active).forEach(k => { if (AI.active[k]) AI.active[k].end = now; AI.active[k] = null; });
+  AI.since = {}; AI.off = {}; AI.phone = null; AI.baseYaw = null; AI.basePitch = null;
+}
+// 信号：信号機を見つけ、その中で光っている色（赤・黄・青）を数える
+function aiSignal(v, ts, now) {
+  const W = v.videoWidth, H = v.videoHeight;
+  const od = AI.obj.detectForVideo(v, ts);
+  const lights = (od.detections || []).filter(d => d.categories[0].categoryName === "traffic light" && d.categories[0].score >= AIT.TL_SCORE);
+  let color = null, box = null;
+  if (lights.length) {
+    // 一番大きく写っている信号機（＝近い信号）を使う
+    const d = lights.reduce((a, b) => (a.boundingBox.width * a.boundingBox.height >= b.boundingBox.width * b.boundingBox.height ? a : b));
+    const bb = d.boundingBox; color = litColor(v, bb);
+    box = { x: bb.originX, y: bb.originY, w: bb.width, h: bb.height, color: { 赤: "#c62828", 黄: "#f2b705", 青: "#0f9d8a" }[color] || "#9aa6b4", text: "信号 " + (color || "?") };
+    AI.sigSeen = now;
+  }
+  // 直近5回の多数決で色を決める（1回だけの見間違いで変わらないように）
+  AI.sig.push(color); if (AI.sig.length > 5) AI.sig.shift();
+  const cnt = {}; AI.sig.forEach(c => { if (c) cnt[c] = (cnt[c] || 0) + 1; });
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  if (top && cnt[top] >= 3 && top !== AI.sigState) { AI.sigState = top; if (S.running) J.events.push({ t: now, kind: "signal", color: top }); }
+  if (now - AI.sigSeen > 3000) AI.sigState = null;   // 3秒見えなければ「見つからない」
+  aiDraw(box ? [box] : [], W, H);
+  aiMsg("AIで検知しています（信号）");
+  aiBadges();
+}
+// 信号機の枠の中で、明るく鮮やかな画素の色を数える。日本の信号の「青」は青緑色
+const litCv = document.createElement("canvas");
+function litColor(v, bb) {
+  const w = 48, h = Math.max(16, Math.round(48 * bb.height / Math.max(1, bb.width)));
+  litCv.width = w; litCv.height = h;
+  const g = litCv.getContext("2d", { willReadFrequently: true });
+  g.drawImage(v, bb.originX, bb.originY, bb.width, bb.height, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data, n = { 赤: 0, 黄: 0, 青: 0 };
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    if (mx < AIT.LIT_V || mx - mn < AIT.LIT_S * mx) continue;   // 暗い・くすんだ画素は数えない
+    let hue = mx === r ? 60 * (((gg - b) / (mx - mn)) % 6) : mx === gg ? 60 * ((b - r) / (mx - mn) + 2) : 60 * ((r - gg) / (mx - mn) + 4);
+    if (hue < 0) hue += 360;
+    if (hue < 20 || hue >= 330) n.赤++; else if (hue < 65) n.黄++; else if (hue >= 140 && hue < 210) n.青++;
+  }
+  const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  return n[best] >= Math.max(3, w * h * 0.02) ? best : null;
+}
+function aiDraw(boxes, W, H) {
+  const cv = $("cam-ov"), v = $("cam-video");
+  cv.width = v.clientWidth || 320; cv.height = v.clientHeight || 240;
+  const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height);
+  if (!boxes.length || !W) return;
+  // 映像は object-fit の初期値（contain）で表示されるので、余白を考えて位置を合わせる
+  const k = Math.min(cv.width / W, cv.height / H), ox = (cv.width - W * k) / 2, oy = (cv.height - H * k) / 2;
+  const mirror = $("cam-wrap").classList.contains("mirror");
+  boxes.forEach(b => {
+    g.strokeStyle = b.color; g.lineWidth = 3; g.strokeRect(ox + b.x * k, oy + b.y * k, b.w * k, b.h * k);
+    g.save();
+    const tx = ox + b.x * k, ty = Math.max(14, oy + b.y * k - 4);
+    if (mirror) { g.translate(tx + b.w * k, 0); g.scale(-1, 1); g.translate(-tx, 0); }   // 鏡に映した表示でも文字は読めるように
+    g.fillStyle = b.color; g.font = "bold 14px sans-serif"; g.fillText(b.text, tx, ty);
+    g.restore();
+  });
+}
+function aiBadges() {
+  const el = $("ai-badges"), out = [];
+  if (CAM.face === "user") Object.keys(AI_ACT).forEach(k => { if (AI.active[k]) out.push(`<span class="warn">${AI_ACT[k]}</span>`); });
+  if (CAM.face === "environment") out.push(AI.sigState ? `<span class="sig-${{ 赤: "red", 黄: "yellow", 青: "green" }[AI.sigState]}">信号：${AI.sigState}</span>` : "<span>信号：見つからない</span>");
+  el.innerHTML = out.join("");
 }
 
 // ---- 環境の確認 ----
@@ -1375,6 +1580,12 @@ $("runs").addEventListener("click", onRunsClick);
 $("results").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) playClip(b.dataset.clip, b.dataset.label, "clip-box", "clip-title", "clip-player"); });
 $("rp-events").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) { e.stopPropagation(); playClip(b.dataset.clip, b.dataset.label, "rp-clip-box", "rp-clip-title", "rp-clip"); } }, true);
 try { const v = localStorage.getItem("gps-cam"); if (v != null) $("cam-on").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
+try { const v = localStorage.getItem("gps-ai"); if (v != null) $("ai-on").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
+$("ai-on").addEventListener("change", e => {
+  try { localStorage.setItem("gps-ai", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
+  if (e.target.checked && CAM.face) aiOnCamera(CAM.face);
+  else if (!e.target.checked) { aiStop(); aiMsg(""); }
+});
 $("cam-on").addEventListener("change", e => {
   try { localStorage.setItem("gps-cam", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
   if (!S.running) return;
