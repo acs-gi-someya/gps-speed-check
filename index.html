@@ -204,7 +204,7 @@
     <h2>カメラ</h2>
     <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
     <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映し、右左折地点の予告（100m手前）からアウトカメラ（前方）に切り替えて録画します。判定が終わるとインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
-    <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色）</label>
+    <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色。信号は、地図で前方150m以内に信号機があるときだけ調べる）</label>
     <div class="cam-box">
       <div id="cam-wrap" class="cam-wrap"><video id="cam-video" playsinline muted></video><canvas id="cam-ov"></canvas></div>
       <div id="cam-state" class="cam-state">運行を開始すると起動します</div>
@@ -670,7 +670,9 @@ const RT = { routes: [], cur: null, addMode: false };
 const letter = i => i < 26 ? String.fromCharCode(65 + i) : "Z" + (i - 25);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const curRoute = () => RT.routes.find(r => r.id === RT.cur) || null;
-const presetCopy = pr => ({ id: pr.id, name: pr.name, preset: true, edited: false, judge: pr.judge,
+// 組み込みのルートの道沿いの信号機の位置（OpenStreetMap の highway=traffic_signals、2026-12-28 取得）
+const PRESET_SIGNALS = {"preset-nishi51":[[43.066756,141.350507],[43.066548,141.348955],[43.066315,141.347396],[43.08122,141.329969],[43.081355,141.329931],[43.087391,141.327362],[43.081238,141.329818],[43.06526,141.339598],[43.071015,141.333058],[43.066111,141.345832],[43.065912,141.344366],[43.090167,141.342981],[43.064838,141.336482],[43.086958,141.326884],[43.07171,141.331516],[43.074203,141.333676],[43.065978,141.336192],[43.083617,141.329766],[43.083603,141.329607],[43.065051,141.338039],[43.089469,141.344766],[43.088739,141.332488],[43.067103,141.335907],[43.068253,141.335431],[43.066967,141.352081],[43.089027,141.334588],[43.074251,141.333764],[43.089755,141.339962],[43.089348,141.336973],[43.081361,141.329772],[43.089959,141.341454],[43.089551,141.338468],[43.089253,141.343209],[43.065784,141.352375],[43.06696,141.350807]],"preset-sim1":[[35.699422,139.772857],[35.698607,139.774265],[35.699551,139.772677],[35.699668,139.772968],[35.699521,139.773099],[35.699456,139.774171],[35.699601,139.774371],[35.699305,139.774292],[35.699414,139.774552]],"preset-sim2":[],"preset-sim3":[[42.652423,141.626072],[42.652979,141.626835],[42.652786,141.627154],[42.652748,141.626729]]};
+const presetCopy = pr => ({ id: pr.id, name: pr.name, preset: true, edited: false, judge: pr.judge, signals: PRESET_SIGNALS[pr.id] || null,
   points: pr.points.map((p, i) => ({ id: `${pr.id}-${i + 1}`, ...p })) });
 function loadRoutes() {
   let stored = [];
@@ -678,7 +680,7 @@ function loadRoutes() {
   if (!Array.isArray(stored)) stored = [];
   try { RT.cur = localStorage.getItem(ROUTE_KEY + ":cur"); } catch (e) { RT.cur = null; }
   // 用意したルートは、この端末で直していなければ、いつもページに入っている最新の内容を使う
-  const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true, judge: pr.judge } : presetCopy(pr); });
+  const presets = PRESET_ROUTES.map(pr => { const s = stored.find(r => r.id === pr.id && r.edited); return s ? { ...s, preset: true, judge: pr.judge, signals: PRESET_SIGNALS[pr.id] || null } : presetCopy(pr); });
   // 組み込みのルートと同じ名前のルート（以前CSVから読み込んだものなど）は、重ならないように消す
   RT.routes = presets.concat(stored.filter(r => !r.preset && !PRESET_ROUTES.some(pr => pr.id === r.id || pr.name === r.name)));
   if (!curRoute()) { const same = stored.find(r => r.id === RT.cur); const pr = same && PRESET_ROUTES.find(x => x.name === same.name); if (pr) RT.cur = pr.id; }
@@ -733,6 +735,9 @@ function drawPoints(fit) {
       .bindTooltip(`${letter(i)} ${esc(p.name)}（${p.turn}）`).addTo(S.pointLayer);
     m.on("dragend", () => { const ll = m.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; touch(rt); saveRoutes(); renderRoute(); });
   });
+  // 信号機の位置（OpenStreetMap）：小さな丸
+  (rt.signals || []).forEach(g => L.circleMarker([g[0], g[1]], { radius: 4, weight: 1, color: "#1d2733", fillColor: "#0f9d8a", fillOpacity: 1 })
+    .bindTooltip("信号機（OpenStreetMap）").addTo(S.pointLayer));
   if (fit && rt.points.length) S.map.fitBounds(L.latLngBounds(rt.points.map(p => [p.lat, p.lon])).pad(0.3), { maxZoom: 17 });
 }
 function onPointEdit(e) {
@@ -936,7 +941,7 @@ function start() {
   if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
   if (!window.isSecureContext) { showPerm("insecure"); return; }
   if (!("geolocation" in navigator)) { showPerm("noapi"); return; }
-  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false); camBegin();
+  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false); camBegin(); ensureSignals(curRoute());
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -1367,8 +1372,7 @@ const AIT = {
   HOLD: { sleep: 1.5, look: 2, noface: 3, phone: 1.5 },   // この秒数以上続いたら出来事として残す
   END_SEC: 1,        // 条件に当てはまらない状態がこの秒数続いたら、出来事が終わったとする
   PHONE_SCORE: 0.45, // スマホとみなす確からしさ
-  TL_SCORE: 0.3,     // 信号機とみなす確からしさ
-  LIT_V: 0.55, LIT_S: 0.35,   // 光っている色とみなす明るさ・鮮やかさ（0〜1）
+
 };
 const AI_ACT = { sleep: "目を閉じている（居眠りの疑い）", look: "よそ見", noface: "顔が見えない（よそ見・振り返り）", phone: "スマホを持っている" };
 const MP_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
@@ -1391,7 +1395,7 @@ function aiLoad() {
       AI.face = await mp.FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: MP_MODEL.face, delegate }, runningMode: "VIDEO", numFaces: 1,
         outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
       AI.obj = await mp.ObjectDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: MP_MODEL.obj, delegate }, runningMode: "VIDEO",
-        scoreThreshold: 0.25, maxResults: 6, categoryAllowlist: ["traffic light", "cell phone"] });
+        scoreThreshold: 0.25, maxResults: 6, categoryAllowlist: ["cell phone"] });
     };
     // GPUで動かせない端末では、準備が終わらないまま止まることがあるため、10秒で見切ってCPUで動かす
     const timeout = new Promise((_, j) => setTimeout(() => j(new Error("GPUの準備が終わりません")), 10000));
@@ -1476,45 +1480,107 @@ function aiEndAll(now) {
   AI.since = {}; AI.off = {}; AI.phone = null; AI.baseYaw = null; AI.basePitch = null;
 }
 // 信号：信号機を見つけ、その中で光っている色（赤・黄・青）を数える
-function aiSignal(v, ts, now) {
-  const W = v.videoWidth, H = v.videoHeight;
-  const od = AI.obj.detectForVideo(v, ts);
-  const lights = (od.detections || []).filter(d => d.categories[0].categoryName === "traffic light" && d.categories[0].score >= AIT.TL_SCORE);
-  let color = null, box = null;
-  if (lights.length) {
-    // 一番大きく写っている信号機（＝近い信号）を使う
-    const d = lights.reduce((a, b) => (a.boundingBox.width * a.boundingBox.height >= b.boundingBox.width * b.boundingBox.height ? a : b));
-    const bb = d.boundingBox; color = litColor(v, bb);
-    box = { x: bb.originX, y: bb.originY, w: bb.width, h: bb.height, color: { 赤: "#c62828", 黄: "#f2b705", 青: "#0f9d8a" }[color] || "#9aa6b4", text: "信号 " + (color || "?") };
-    AI.sigSeen = now;
+// 信号：地図（OpenStreetMap）で前方に信号機があるときだけ、画面の上のほうで明るく鮮やかな赤・黄・青の丸い光を探す
+// （汎用のAIで信号機を探すと、夜の実際の映像では標識・テールランプ・反射板を取り違えるため。2026-12-28 の苫小牧の映像で確認）
+const SIGP = {
+  AHEAD_M: 150,  // この距離までの信号機を「前方の信号」とする
+  CONE: 35,      // 進む向きから左右この角度までの信号機だけ（隣の道の信号を拾わないように）
+  FOV: 70,       // カメラの左右の写る角度（スマホの背面カメラの目安。信号機が画面のどこに写るかの見込みに使う）
+  XWIN: 0.3,     // 見込んだ位置から左右に、画面の幅のこの割合まで探す
+  YTOP: 0.05, YBOT: 0.42,   // 画面の上からこの割合の範囲を探す（下のほうのテールランプを拾わないように）
+  V: 0.62, S: 0.45,         // 光っているとみなす明るさ・鮮やかさ（0〜1）
+  MINPX: 3, MAXPX: 400,     // 光のかたまりの大きさ（調べる画像の幅480ピクセルのときの画素数）
+  W: 480,                   // 調べるときの画像の幅
+};
+// 前方の信号機：一番近いもの（距離 d と、進む向きからの左右の角度 rel）
+function signalAhead(fix, hdg, sigs) {
+  let best = null;
+  sigs.forEach(g => {
+    const q = { lat: g[0], lon: g[1] }, d = dist(fix, q);
+    if (d > SIGP.AHEAD_M) return;
+    const rel = turnDiff(hdg, bearing(fix, q));
+    if (Math.abs(rel) <= SIGP.CONE && (!best || d < best.d)) best = { d, rel };
+  });
+  return best;
+}
+const blobCv = document.createElement("canvas");
+// 光のかたまりを探す：色ごとに、つながった画素をまとめ、丸くて明るいものを選ぶ
+function findLight(v, rel) {
+  const VW = v.videoWidth, VH = v.videoHeight, W = SIGP.W, H = Math.round(W * VH / VW);
+  blobCv.width = W; blobCv.height = H;
+  const g = blobCv.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H);
+  const cx = W / 2 + (rel / (SIGP.FOV / 2)) * (W / 2);
+  const x0 = Math.max(0, Math.round(cx - SIGP.XWIN * W)), x1 = Math.min(W, Math.round(cx + SIGP.XWIN * W));
+  const y0 = Math.round(SIGP.YTOP * H), y1 = Math.round(SIGP.YBOT * H), w = x1 - x0, h = y1 - y0;
+  const win = { x: x0 * VW / W, y: y0 * VH / H, w: w * VW / W, h: h * VH / H };
+  if (w < 10 || h < 5) return { win, hit: null };
+  const px = g.getImageData(x0, y0, w, h).data, cls = new Int8Array(w * h), val = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) {
+    const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, gg, b), dl = mx - Math.min(r, gg, b);
+    val[j] = mx;
+    if (mx < SIGP.V || dl < SIGP.S * mx) continue;
+    let hue = mx === r ? 60 * (((gg - b) / dl) % 6) : mx === gg ? 60 * ((b - r) / dl + 2) : 60 * ((r - gg) / dl + 4);
+    if (hue < 0) hue += 360;
+    cls[j] = hue < 15 || hue >= 340 ? 1 : hue >= 38 && hue < 58 ? 2 : hue >= 150 && hue < 200 ? 3 : 0;   // 赤・黄・青（青緑）。オレンジの街灯（30前後）は外す
   }
-  // 直近5回の多数決で色を決める（1回だけの見間違いで変わらないように）
-  AI.sig.push(color); if (AI.sig.length > 5) AI.sig.shift();
-  const cnt = {}; AI.sig.forEach(c => { if (c) cnt[c] = (cnt[c] || 0) + 1; });
-  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-  if (top && cnt[top] >= 3 && top !== AI.sigState) { AI.sigState = top; if (S.running) J.events.push({ t: now, kind: "signal", color: top }); }
-  if (now - AI.sigSeen > 3000) AI.sigState = null;   // 3秒見えなければ「見つからない」
-  aiDraw(box ? [box] : [], W, H);
-  aiMsg("AIで検知しています（信号）");
+  const seen = new Uint8Array(w * h), names = [null, "赤", "黄", "青"], stack = [];
+  let best = null;
+  for (let j = 0; j < w * h; j++) {
+    if (!cls[j] || seen[j]) continue;
+    const c = cls[j]; let n = 0, sx = 0, sy = 0, sv = 0, mnx = w, mxx = 0, mny = h, mxy = 0;
+    stack.push(j); seen[j] = 1;
+    while (stack.length) {
+      const k = stack.pop(), x = k % w, y = (k - x) / w;
+      n++; sx += x; sy += y; sv += val[k]; if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y;
+      for (const q of [k - 1, k + 1, k - w, k + w]) {
+        if (q < 0 || q >= w * h || seen[q] || cls[q] !== c) continue;
+        if ((q === k - 1 && x === 0) || (q === k + 1 && x === w - 1)) continue;
+        seen[q] = 1; stack.push(q);
+      }
+    }
+    if (n < SIGP.MINPX || n > SIGP.MAXPX) continue;
+    const bw = mxx - mnx + 1, bh = mxy - mny + 1, fill = n / (bw * bh);
+    if (Math.max(bw, bh) > 3 * Math.min(bw, bh) + 2 || fill < 0.45) continue;   // 細長いもの・丸くないものは除く
+    const score = Math.sqrt(n) * (sv / n) * fill;
+    if (!best || score > best.score) best = { color: names[c], x: (x0 + sx / n) * VW / W, y: (y0 + sy / n) * VH / H, r: Math.max(bw, bh) * VW / W, score };
+  }
+  return { win, hit: best };
+}
+function aiSignal(v, ts, now) {
+  const W = v.videoWidth, H = v.videoHeight, rt = curRoute(), fix = S.fixes[S.fixes.length - 1];
+  const hdgCalc = fix ? headingBack(JUDGE.HEAD_BACK_M) : null, hdg = hdgCalc != null ? hdgCalc : fix && fix.hdg;
+  const ah = rt && fix && hdg != null ? signalAhead(fix, hdg, rt.signals || []) : null;
+  AI.sigAhead = ah;
+  const boxes = [];
+  let color = null;
+  if (ah) {
+    const { win, hit } = findLight(v, ah.rel);
+    boxes.push({ ...win, color: "#9aa6b4", text: `信号機まで約${Math.round(ah.d)}m（探す範囲）` });
+    if (hit) { color = hit.color; boxes.push({ x: hit.x - hit.r, y: hit.y - hit.r, w: hit.r * 2, h: hit.r * 2, color: { 赤: "#c62828", 黄: "#f2b705", 青: "#0f9d8a" }[hit.color], text: hit.color }); }
+    // 直近5回の多数決で色を決める（1回だけの見間違いで変わらないように）
+    AI.sig.push(color); if (AI.sig.length > 5) AI.sig.shift();
+    const cnt = {}; AI.sig.forEach(c => { if (c) cnt[c] = (cnt[c] || 0) + 1; });
+    const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    if (top && cnt[top] >= 3 && top !== AI.sigState) { AI.sigState = top; if (S.running) J.events.push({ t: now, kind: "signal", color: top, d: Math.round(ah.d) }); }
+    if (color) AI.sigSeen = now;
+    if (now - AI.sigSeen > 3000) AI.sigState = null;   // 3秒見えなければ「見えない」
+  } else { AI.sig = []; AI.sigState = null; }
+  aiDraw(boxes, W, H);
+  aiMsg(ah ? `AIで検知しています（信号：前方約${Math.round(ah.d)}mに信号機）` : !rt || !rt.signals ? "AIで検知しています（信号：この路線の信号機の位置を取得中、または取得できていません）" : "AIで検知しています（信号：前方150m以内に信号機なし）");
   aiBadges();
 }
-// 信号機の枠の中で、明るく鮮やかな画素の色を数える。日本の信号の「青」は青緑色
-const litCv = document.createElement("canvas");
-function litColor(v, bb) {
-  const w = 48, h = Math.max(16, Math.round(48 * bb.height / Math.max(1, bb.width)));
-  litCv.width = w; litCv.height = h;
-  const g = litCv.getContext("2d", { willReadFrequently: true });
-  g.drawImage(v, bb.originX, bb.originY, bb.width, bb.height, 0, 0, w, h);
-  const px = g.getImageData(0, 0, w, h).data, n = { 赤: 0, 黄: 0, 青: 0 };
-  for (let i = 0; i < px.length; i += 4) {
-    const r = px[i] / 255, gg = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-    if (mx < AIT.LIT_V || mx - mn < AIT.LIT_S * mx) continue;   // 暗い・くすんだ画素は数えない
-    let hue = mx === r ? 60 * (((gg - b) / (mx - mn)) % 6) : mx === gg ? 60 * ((b - r) / (mx - mn) + 2) : 60 * ((r - gg) / (mx - mn) + 4);
-    if (hue < 0) hue += 360;
-    if (hue < 20 || hue >= 330) n.赤++; else if (hue < 65) n.黄++; else if (hue >= 140 && hue < 210) n.青++;
-  }
-  const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
-  return n[best] >= Math.max(3, w * h * 0.02) ? best : null;
+// 路線の信号機の位置を OpenStreetMap から取る（組み込みのルート以外。取れたら路線に保存して、次からは取り直さない）
+async function ensureSignals(rt) {
+  if (!rt || rt.signals || !rt.points.length) return;
+  const la = rt.points.map(p => p.lat), lo = rt.points.map(p => p.lon), m = 0.004;
+  const q = `[out:json][timeout:30];node["highway"="traffic_signals"](${Math.min(...la) - m},${Math.min(...lo) - m},${Math.max(...la) + m},${Math.max(...lo) + m});out;`;
+  try {
+    const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    rt.signals = (d.elements || []).map(e => [+e.lat.toFixed(6), +e.lon.toFixed(6)]);
+    saveRoutes(); drawPoints();
+  } catch (e) { aiMsg("信号機の位置を取得できませんでした（" + e.message + "）。信号の色は調べません"); }
 }
 function aiDraw(boxes, W, H) {
   const cv = $("cam-ov"), v = $("cam-video");
@@ -1536,7 +1602,8 @@ function aiDraw(boxes, W, H) {
 function aiBadges() {
   const el = $("ai-badges"), out = [];
   if (CAM.face === "user") Object.keys(AI_ACT).forEach(k => { if (AI.active[k]) out.push(`<span class="warn">${AI_ACT[k]}</span>`); });
-  if (CAM.face === "environment") out.push(AI.sigState ? `<span class="sig-${{ 赤: "red", 黄: "yellow", 青: "green" }[AI.sigState]}">信号：${AI.sigState}</span>` : "<span>信号：見つからない</span>");
+  if (CAM.face === "environment") out.push(!AI.sigAhead ? "<span>信号：前方に信号機なし</span>"
+    : AI.sigState ? `<span class="sig-${{ 赤: "red", 黄: "yellow", 青: "green" }[AI.sigState]}">信号：${AI.sigState}</span>` : "<span>信号：見えない</span>");
   el.innerHTML = out.join("");
 }
 
