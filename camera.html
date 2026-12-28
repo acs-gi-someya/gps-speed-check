@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カメラの同時起動の試験</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --text: #1d2733; --sub: #5b6775; --line: #d8dee6;
+    --navy: #17375e; --blue: #2563eb; --green: #15803d; --red: #c62828; --amber: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11161d; --card: #1a212b; --text: #e6ebf1; --sub: #9aa6b4; --line: #2c3642;
+      --navy: #9cc0ea; --blue: #6ea0ff; --green: #4ade80; --red: #f87171; --amber: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Hiragino Sans", "Meiryo UI", "Noto Sans JP", sans-serif; font-size: 15px; line-height: 1.5; }
+  header { padding: 12px 16px; background: var(--navy); color: #fff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) header { color: #11161d; } }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; font-size: 12px; opacity: .85; }
+  header a { color: inherit; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 16px 40px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--navy); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: bold; }
+  button:disabled { opacity: .45; cursor: default; }
+  .setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; margin-bottom: 10px; }
+  select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
+  .cams { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .cam { border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  .cam .label { font-size: 13px; font-weight: bold; }
+  video { width: 100%; aspect-ratio: 3 / 4; background: #000; border-radius: 6px; object-fit: cover; display: block; margin-top: 4px; }
+  .stat { font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--green); font-weight: bold; }
+  .ng { color: var(--red); font-weight: bold; }
+  .wait { color: var(--sub); }
+  .result { padding: 10px 12px; border-radius: 8px; font-weight: bold; background: color-mix(in srgb, var(--sub) 12%, transparent); }
+  .result.ok { background: color-mix(in srgb, var(--green) 16%, transparent); }
+  .result.ng { background: color-mix(in srgb, var(--red) 16%, transparent); }
+  .note { font-size: 12px; color: var(--sub); margin: 6px 0 0; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: color-mix(in srgb, var(--sub) 10%, transparent); padding: 8px; border-radius: 6px; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>カメラの同時起動の試験</h1>
+  <p>ブラウザで、インカメラとアウトカメラを同時に動かせるかを確かめます　｜　<a href="./">位置・速度の検証に戻る</a></p>
+</header>
+<main>
+  <section class="card">
+    <h2>試し方</h2>
+    <ol style="margin:0; padding-left:20px; font-size:14px">
+      <li>「インとアウトを同時に開く」を押し、カメラの利用を「許可」します。</li>
+      <li>10秒ほど待つと、下に結果が出ます。両方の映像が動き続けていれば、このスマホのブラウザでは同時に使えます。</li>
+      <li>片方が止まるときは、画質を「低め」にしたり、開く順番を変えたりして試してください。</li>
+      <li>結果の欄の「報告用の情報」をコピーして送ってください。</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>試験</h2>
+    <div class="setting">
+      <label>開く順番 <select id="order"><option value="user">インカメラが先</option><option value="environment">アウトカメラが先</option></select></label>
+      <label>画質 <select id="quality"><option value="low">低め（640×480）</option><option value="std">標準（1280×720）</option></select></label>
+    </div>
+    <div class="buttons">
+      <button id="btn-both" class="primary">インとアウトを同時に開く</button>
+      <button id="btn-stop" disabled>止める</button>
+    </div>
+    <div class="cams" style="margin-top:10px">
+      <div class="cam"><div class="label">インカメラ（運転手側）</div><video id="v-user" playsinline muted></video><div id="s-user" class="stat wait">未起動</div></div>
+      <div class="cam"><div class="label">アウトカメラ（前方）</div><video id="v-environment" playsinline muted></video><div id="s-environment" class="stat wait">未起動</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>結果</h2>
+    <div id="result" class="result">まだ試していません</div>
+    <div class="buttons" style="margin-top:8px"><button id="btn-copy">報告用の情報をコピー</button></div>
+    <pre id="report">（試すと、ここに機種・ブラウザ・結果がまとまります）</pre>
+    <p class="note">映像はこの端末の画面に映すだけで、保存も送信もしません。</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const FACES = ["user", "environment"];
+const NAME = { user: "インカメラ", environment: "アウトカメラ" };
+const C = { streams: {}, frames: {}, fps: {}, errors: {}, info: {}, timer: null, startT: 0, alive: {}, everBoth: false };
+
+// 1秒あたりに届いた映像のコマ数を数える（止まっていれば0になる）
+function countFrames(face) {
+  const v = $("v-" + face);
+  const tick = () => { C.frames[face] = (C.frames[face] || 0) + 1; if (C.streams[face]) v.requestVideoFrameCallback(tick); };
+  if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(tick);
+  else { let last = -1; const poll = () => { if (!C.streams[face]) return; if (v.currentTime !== last) { last = v.currentTime; C.frames[face] = (C.frames[face] || 0) + 1; } setTimeout(poll, 30); }; poll(); }
+}
+async function open(face) {
+  const q = $("quality").value === "low" ? { width: { ideal: 640 }, height: { ideal: 480 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { exact: face }, ...q } });
+    C.streams[face] = s;
+    const v = $("v-" + face); v.srcObject = s; await v.play().catch(() => {});
+    const tr = s.getVideoTracks()[0], st = tr.getSettings();
+    C.info[face] = `${tr.label || "名前なし"}／${st.width || "?"}×${st.height || "?"}`;
+    tr.addEventListener("ended", () => { C.errors[face] = "映像が終了しました（ほかのカメラに切り替えられた可能性）"; });
+    countFrames(face);
+  } catch (e) {
+    C.errors[face] = errText(e);
+  }
+}
+function errText(e) {
+  const m = { NotAllowedError: "カメラの利用が許可されていません", NotReadableError: "カメラを開けません（ほかで使用中、または同時に開けない）",
+    OverconstrainedError: "このカメラが見つかりません", NotFoundError: "カメラが見つかりません", AbortError: "カメラを開くのが中断されました" };
+  return (m[e.name] || e.name || "エラー") + "（" + (e.message || "") + "）";
+}
+async function startBoth() {
+  stopAll();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("result").textContent = "このブラウザはカメラに対応していません（https で開いているか確かめてください）"; $("result").className = "result ng"; return; }
+  $("btn-both").disabled = true; $("btn-stop").disabled = false;
+  $("result").textContent = "カメラを開いています…"; $("result").className = "result";
+  const first = $("order").value, second = first === "user" ? "environment" : "user";
+  await open(first);
+  await new Promise(r => setTimeout(r, 500));
+  await open(second);
+  C.startT = Date.now();
+  FACES.forEach(f => { C.frames[f] = 0; C.alive[f] = 0; });
+  C.timer = setInterval(update, 1000);
+}
+function update() {
+  const sec = (Date.now() - C.startT) / 1000;
+  FACES.forEach(f => {
+    const el = $("s-" + f);
+    if (C.errors[f] && !C.streams[f]) { el.className = "stat ng"; el.textContent = "開けません：" + C.errors[f]; C.fps[f] = 0; return; }
+    const fps = C.frames[f] || 0; C.frames[f] = 0; C.fps[f] = fps;
+    const tr = C.streams[f] && C.streams[f].getVideoTracks()[0];
+    const stopped = fps === 0 || (tr && (tr.readyState === "ended" || tr.muted));
+    C.alive[f] = stopped ? 0 : C.alive[f] + 1;
+    el.className = "stat " + (stopped ? "ng" : "ok");
+    el.textContent = (stopped ? "止まっています" : "動いています") + `（毎秒 ${fps} コマ）` + (C.info[f] ? "　" + C.info[f] : "");
+  });
+  const both = FACES.every(f => C.alive[f] >= 3);
+  if (both) C.everBoth = true;
+  const r = $("result");
+  if (sec < 8) { r.className = "result"; r.textContent = `確かめています…（${Math.ceil(8 - sec)}秒）`; return; }
+  const openFail = FACES.filter(f => !C.streams[f]);
+  if (openFail.length) { r.className = "result ng"; r.textContent = `${openFail.map(f => NAME[f]).join("・")}を開けませんでした。このスマホのブラウザでは同時に使えないか、そのカメラがありません。`; }
+  else if (both) { r.className = "result ok"; r.textContent = "インカメラとアウトカメラが、同時に動いています。このスマホのブラウザで同時に使えます。"; }
+  else { const st = FACES.filter(f => C.alive[f] === 0); r.className = "result ng"; r.textContent = `${st.map(f => NAME[f]).join("・")}が止まっています。このスマホのブラウザでは、2つのカメラを同時に動かせないようです（画質や順番を変えて試してください）。`; }
+  report(r.textContent);
+}
+function report(summary) {
+  const ua = navigator.userAgent, ch = (ua.match(/Chrome\/([\d.]+)/) || [])[1] || "不明";
+  const model = (navigator.userAgentData && navigator.userAgentData.platform) || "";
+  $("report").textContent = [
+    `日時：${new Date().toLocaleString("ja-JP", { hour12: false })}`,
+    `結果：${summary}`,
+    `設定：開く順番＝${$("order").selectedOptions[0].text}、画質＝${$("quality").selectedOptions[0].text}`,
+    ...FACES.map(f => `${NAME[f]}：${C.streams[f] ? `毎秒${C.fps[f]}コマ、${C.info[f] || ""}` : "開けず " + (C.errors[f] || "")}${C.errors[f] && C.streams[f] ? "（" + C.errors[f] + "）" : ""}`),
+    `Chromeの版：${ch}${model ? "（" + model + "）" : ""}`,
+    `ブラウザの情報：${ua}`,
+  ].join("\n");
+  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).then(h => {
+      if (h.model && !$("report").textContent.includes("機種：")) $("report").textContent += `\n機種：${h.model}（Android ${h.platformVersion || "?"}）`;
+    }).catch(() => {});
+  }
+}
+function stopAll() {
+  clearInterval(C.timer); C.timer = null;
+  FACES.forEach(f => { const s = C.streams[f]; if (s) s.getTracks().forEach(t => t.stop()); delete C.streams[f]; $("v-" + f).srcObject = null;
+    const el = $("s-" + f); el.className = "stat wait"; el.textContent = "未起動"; });
+  C.errors = {}; C.info = {}; C.alive = {};
+  $("btn-both").disabled = false; $("btn-stop").disabled = true;
+}
+$("btn-both").onclick = startBoth;
+$("btn-stop").onclick = () => { stopAll(); $("result").textContent = "止めました"; $("result").className = "result"; };
+$("btn-copy").onclick = async () => {
+  const t = $("report").textContent;
+  try { await navigator.clipboard.writeText(t); $("btn-copy").textContent = "コピーしました"; }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("report")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("btn-copy").textContent = "選択しました（長押しでコピー）"; }
+  setTimeout(() => { $("btn-copy").textContent = "報告用の情報をコピー"; }, 2500);
+};
+window.addEventListener("pagehide", stopAll);
+</script>
+</body>
+</html>
