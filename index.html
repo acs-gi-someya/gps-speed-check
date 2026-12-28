@@ -134,6 +134,12 @@
   #rp-events tr.future td { opacity: .45; }
   #rp-events tr.now td { font-weight: bold; background: color-mix(in srgb, var(--blue) 10%, transparent); }
   #replay[hidden] { display: none; }
+  .cam-box { margin-top: 8px; max-width: 360px; }
+  #cam-video, #clip-player, #rp-clip { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; display: block; }
+  #cam-video.mirror { transform: scaleX(-1); }
+  .cam-state { font-size: 13px; margin-top: 4px; font-weight: bold; }
+  .cam-state.rec { color: var(--red); }
+  #clip-box[hidden], #rp-clip-box[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -182,6 +188,13 @@
     <div id="next" class="next">路線を選んで運行を開始すると、近づいた地点が表示されます</div>
     <div id="gpswarn" class="gpswarn" hidden>GPSを5秒以上受信できていません。警告できない状態です。</div>
     <div id="banner" class="banner"></div>
+  </section>
+
+  <section class="card">
+    <h2>カメラ</h2>
+    <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
+    <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映し、右左折地点の予告（100m手前）からアウトカメラ（前方）に切り替えて録画します。判定が終わるとインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
+    <div class="cam-box"><video id="cam-video" playsinline muted></video><div id="cam-state" class="cam-state">運行を開始すると起動します</div></div>
   </section>
 
   <section class="card">
@@ -267,6 +280,7 @@
           <tbody id="rp-events"></tbody>
         </table>
       </div>
+      <div id="rp-clip-box" class="cam-box" hidden><p id="rp-clip-title" class="note" style="margin:6px 0 4px"></p><video id="rp-clip" controls playsinline></video></div>
       <p class="note">タイムラインの印：橙＝予告、赤＝緊急警告、緑＝停止、濃い赤＝非停止。出来事の行を押すと、その少し前から見られます。地図の灰色の線が運行全体、紫の線が再生した所までです。</p>
     </div>
   </section>
@@ -276,7 +290,7 @@
     <p id="results-title" class="note" style="margin:0 0 6px">今の運行（運行中か、最後に終えた運行）</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>実際の動き（参考）</th></tr></thead>
+        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>映像</th><th>実際の動き（参考）</th></tr></thead>
         <tbody id="results"><tr><td colspan="10" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
@@ -285,6 +299,7 @@
       <button id="btn-track-csv" disabled>位置の記録をCSVで保存</button>
       <button id="btn-view-clear" hidden>今の運行の表示に戻す</button>
     </div>
+    <div id="clip-box" class="cam-box" hidden><p id="clip-title" class="note" style="margin:0 0 4px"></p><video id="clip-player" controls playsinline></video></div>
     <ul class="howto note">
       <li>交差点に入る前の進む向きが地点の「進入方角」と45度以内で、地点の100m手前に来たら予告します（1回だけ）。向きが違うとき（隣の道や逆向き）は警告しません。</li>
       <li>地点の30m手前で時速15km以上なら、「止まってください」と緊急警告します。</li>
@@ -515,6 +530,7 @@ function judgeFix(fix, spdKmh) {
       Object.assign(ps, { state: "approach", warnT: fix.t, entryHdg: hdgNow, emerChecked: false, emer: false,
         runStart: null, maxRun: 0, minSpd: null, minD: d, passSpd: spdKmh });
       showAlert("pre", preText(p)); say(preText(p));
+      camPassStart(p.id);   // アウトカメラに切り替えて録画を始める
       J.events.push({ t: fix.t, kind: "pre", idx, name: p.name, turn: p.turn });
     }
     if (ps.state === "approach" || ps.state === "in") {
@@ -539,6 +555,7 @@ function judgeFix(fix, spdKmh) {
         finishPass(p, idx, ps, hdgNow, C, rt, fix.t);               // 半径の外へ出た（AC-08）
       } else if (d > C.warnDist + C.RESET_M) {
         ps.state = "far";                                           // 半径に入らずに離れた（隣の道など）。記録しない
+        camPassEnd(p.id, null);
       }
     }
     if (ps.state === "done" && d > C.warnDist + C.RESET_M) ps.state = "far";
@@ -554,7 +571,9 @@ function finishPass(p, idx, ps, hdgNow, C, rt, t) {
   const result = stopped ? "停止" : "非停止";
   J.results.push({ t: ps.warnT, endT: t, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon,
     result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned });
-  J.events.push({ t, kind: "result", idx, name: p.name, turn: p.turn, result, lat: p.lat, lon: p.lon });
+  const ev = { t, kind: "result", idx, name: p.name, turn: p.turn, result, lat: p.lat, lon: p.lon };
+  J.events.push(ev);
+  camPassEnd(p.id, { result, res: J.results[J.results.length - 1], ev, label: `${letter(idx)} ${p.name}` });   // 非停止なら録画を残す
   renderResults();
   flash(stopped ? "ok" : "ng", `${letter(idx)} ${p.name}（${p.turn}）：${result}`);
   ps.state = "done";
@@ -585,6 +604,7 @@ function renderResults() {
     `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
     `<td class="${r.result === "停止" ? "res-ok" : "res-ng"}">${r.result}</td><td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
     `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td>` +
+    `<td>${r.clipId ? `<button data-clip="${r.clipId}" data-label="${esc(letter(r.idx) + " " + r.name)}">再生</button>` : ""}</td>` +
     `<td class="res-skip">${r.move}${r.turned == null ? "" : "（" + (r.turned > 0 ? "右" : "左") + Math.abs(r.turned).toFixed(0) + "°）"}</td></tr>`).join("");
 }
 function say(text, urgent) {
@@ -898,7 +918,7 @@ function start() {
   if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
   if (!window.isSecureContext) { showPerm("insecure"); return; }
   if (!("geolocation" in navigator)) { showPerm("noapi"); return; }
-  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false);
+  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false); camBegin();
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -908,7 +928,8 @@ function stop() {
   if (S.simTimer) clearInterval(S.simTimer);
   S.watchId = null; S.simTimer = null;
   if (S.wakeLock) { S.wakeLock.release().catch(() => {}); S.wakeLock = null; }
-  watchGps(false); setRunning(false); saveRun(true);
+  watchGps(false); setRunning(false);
+  camFinish().then(() => saveRun(true));   // 録画中の映像を片付けてから、運行の記録を保存する
 }
 
 // ---- 模擬データ（スマホがなくても計算と画面を確かめるため。画面のボタンはなく、URLの末尾に ?sim=1 を付けて開くと、選んでいる路線で走る） ----
@@ -919,7 +940,7 @@ function simulate() {
   if (!pr) { setRunning(false); watchGps(false); showMsg("この路線には模擬データがありません（模擬1〜3の路線を選んでください）。"); return; }
   // 地点の位置と走る道を合わせるため、用意した内容に戻して使う
   const ri = RT.routes.findIndex(r => r.id === pr.id); RT.routes[ri] = presetCopy(pr);
-  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true); beginRun(true);
+  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true); beginRun(true); camBegin();
   const path = pr.sim.path.map(([lat, lon]) => ({ lat, lon }));
   const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i]));
   const total = cum[cum.length - 1];
@@ -995,21 +1016,25 @@ function saveTrackCsv() {
 // ---- 運行の記録（運行開始〜運行終了を、この端末のブラウザの IndexedDB に保存） ----
 const RUNS = { db: null, cur: null, timer: null, list: [], view: null };
 const KEEP_DAYS = 90;   // 保存から90日を過ぎた記録は削除する（要件定義 AC-11）
+const CLIP_KEEP_DAYS = 30;   // 映像は30日で削除する（要件定義 AC-14）
 const trackRow = r => ({ t: Date.parse(r.time), lat: r.lat, lon: r.lon, acc: r.acc, gps: r.gps, win: r.win, state: r.state });
 function runDb() {
   if (RUNS.db) return Promise.resolve(RUNS.db);
   return new Promise((res, rej) => {
     if (!("indexedDB" in window)) { rej(new Error("IndexedDB が使えません")); return; }
-    const q = indexedDB.open("gps-runs", 1);
-    q.onupgradeneeded = () => q.result.createObjectStore("runs", { keyPath: "id" });
+    const q = indexedDB.open("gps-runs", 2);
+    q.onupgradeneeded = () => {   // runs：運行の記録、clips：非停止の場面の映像
+      if (!q.result.objectStoreNames.contains("runs")) q.result.createObjectStore("runs", { keyPath: "id" });
+      if (!q.result.objectStoreNames.contains("clips")) q.result.createObjectStore("clips", { keyPath: "id" });
+    };
     q.onsuccess = () => { RUNS.db = q.result; res(RUNS.db); };
     q.onerror = () => rej(q.error);
   });
 }
-async function runStore(mode, fn) {
+async function runStore(mode, fn, store = "runs") {
   const db = await runDb();
   return new Promise((res, rej) => {
-    const tx = db.transaction("runs", mode), req = fn(tx.objectStore("runs"));
+    const tx = db.transaction(store, mode), req = fn(tx.objectStore(store));
     tx.oncomplete = () => res(req ? req.result : undefined);
     tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
   });
@@ -1052,16 +1077,28 @@ async function purgeOldRuns() {
     const all = (await runStore("readonly", st => st.getAll())) || [];
     const old = all.filter(r => (r.end || r.start) < limit);
     if (old.length) await runStore("readwrite", st => { old.forEach(r => st.delete(r.id)); return null; });
+    // 映像は30日で削除する（要件定義 AC-14）。運行の記録は90日まで残る
+    const clipLimit = Date.now() - CLIP_KEEP_DAYS * 86400000;
+    const clips = (await runStore("readonly", st => st.getAll(), "clips")) || [];
+    const oldClips = clips.filter(c => c.t < clipLimit);
+    if (oldClips.length) await runStore("readwrite", st => { oldClips.forEach(c => st.delete(c.id)); return null; }, "clips");
   } catch (e) { /* IndexedDB が使えない環境 */ }
 }
 // 運行の記録をファイル（JSON）に書き出す：別の端末で「ファイルから読み込む」と、一覧・再生・CSV保存ができる
 const RUN_FORMAT = "gps-speed-check/runs-v1";
 // 1件の運行を書き出すときのファイル名（運行の記録の一覧の「ファイル名」にも使う）
 const runFileName = r => `運行記録_${stamp(r.start)}_${r.routeName.replace(/[\\/:*?"<>|\s]/g, "_")}.json`;
-function exportRuns(list) {
+const blobToDataUrl = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function exportRuns(list) {
   if (!list.length) return;
   const name = list.length === 1 ? runFileName(list[0]) : `運行記録_${list.length}件_${stamp()}.json`;
-  const blob = new Blob([JSON.stringify({ format: RUN_FORMAT, exported: new Date().toISOString(), runs: list })], { type: "application/json" });
+  // その運行の非停止の場面の映像も、ファイルに入れる（別の端末でも見られるように）
+  const ids = new Set(list.map(r => r.id)), clips = [];
+  try {
+    const all = (await runStore("readonly", st => st.getAll(), "clips")) || [];
+    for (const c of all.filter(c => ids.has(c.runId))) clips.push({ ...c, blob: undefined, data: await blobToDataUrl(c.blob) });
+  } catch (e) { /* 映像がなくても書き出す */ }
+  const blob = new Blob([JSON.stringify({ format: RUN_FORMAT, exported: new Date().toISOString(), runs: list, clips })], { type: "application/json" });
   const a = document.createElement("a");
   a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1075,6 +1112,11 @@ async function importRuns(files) {
       const ok = runs.filter(r => r && r.id && isFinite(r.start) && Array.isArray(r.track) && Array.isArray(r.results));
       bad += runs.length - ok.length;
       await runStore("readwrite", st => { ok.forEach(r => st.put({ ...r, imported: true, fileName: f.name })); return null; });   // 同じ運行（同じid）は上書きなので二重にならない
+      if (Array.isArray(data.clips) && data.clips.length) {   // 一緒に入っている映像も取り込む
+        const cs = [];
+        for (const c of data.clips) if (c && c.id && c.data) cs.push({ ...c, data: undefined, blob: await (await fetch(c.data)).blob() });
+        await runStore("readwrite", st => { cs.forEach(c => st.put(c)); return null; }, "clips");
+      }
       ok.forEach(r => ids.add(r.id));
     } catch (e) { bad++; }
   }
@@ -1119,7 +1161,7 @@ function trackIndex(tr, T) {
   return lo;
 }
 function replayInit(run) {
-  replayPause();
+  replayPause(); $("rp-clip-box").hidden = true;
   RP.run = run && run.track.length ? run : null;
   $("replay").hidden = !RP.run;
   $("rp-title").textContent = RP.run ? `再生中の運行：${new Date(run.start).toLocaleString("ja-JP", { hour12: false })} 開始、${run.routeName}${run.sim ? "（模擬）" : ""}`
@@ -1139,7 +1181,8 @@ function replayInit(run) {
   S.map.fitBounds(L.latLngBounds(ll).pad(0.2), { maxZoom: 18 });
   $("rp-slider").max = RP.dur;
   $("rp-marks").innerHTML = RP.events.map((e, i) => `<span class="${evClass(e)}" data-i="${i}" style="left:${(100 * (e.t - RP.t0) / 1000 / RP.dur).toFixed(2)}%" title="${esc(evText(e))}"></span>`).join("");
-  $("rp-events").innerHTML = RP.events.map((e, i) => `<tr data-i="${i}"><td>${mmss((e.t - RP.t0) / 1000)}</td><td>${hms(e.t)}</td><td class="l">${esc(evText(e))}</td></tr>`).join("")
+  $("rp-events").innerHTML = RP.events.map((e, i) => `<tr data-i="${i}"><td>${mmss((e.t - RP.t0) / 1000)}</td><td>${hms(e.t)}</td><td class="l">${esc(evText(e))}` +
+    `${e.clipId ? ` <button data-clip="${e.clipId}" data-label="${esc(ptLabel(e))}">映像</button>` : ""}</td></tr>`).join("")
     || '<tr><td colspan="3" style="text-align:left">この運行には、予告や判定の出来事がありません</td></tr>';
   replaySeek(0);
 }
@@ -1194,10 +1237,102 @@ async function onRunsClick(e) {
     RUNS.view = r; showView();
     $("rp-title").scrollIntoView({ behavior: "smooth", block: "start" });
   } else if (b.dataset.act === "del" && confirm("この運行の記録を削除しますか？")) {
-    try { await runStore("readwrite", st => st.delete(r.id)); } catch (err) { showMsg("削除できませんでした（" + err.message + "）。"); }
+    try {
+      await runStore("readwrite", st => st.delete(r.id));
+      const cs = ((await runStore("readonly", st => st.getAll(), "clips")) || []).filter(c => c.runId === r.id);
+      if (cs.length) await runStore("readwrite", st => { cs.forEach(c => st.delete(c.id)); return null; }, "clips");
+    } catch (err) { showMsg("削除できませんでした（" + err.message + "）。"); }
     if (RUNS.view && RUNS.view.id === r.id) { RUNS.view = null; showView(); }
     renderRuns();
   }
+}
+
+// ---- カメラ（ふだんはインカメラ、地点の近くはアウトカメラで録画。非停止の場面だけ残す） ----
+// ブラウザでは2つのカメラを同時に動かせないため、1台ずつ切り替える（切り替えに0.5〜1秒ほどかかる）
+const CAM = { stream: null, face: null, queue: Promise.resolve(), rec: null, chunks: [], recStart: 0, passes: new Map(), err: "" };
+const camOn = () => $("cam-on").checked && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+function camState(text, rec) { const el = $("cam-state"); el.textContent = text; el.className = "cam-state" + (rec ? " rec" : ""); }
+function camStopStream() { if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; CAM.face = null; $("cam-video").srcObject = null; }
+// 指定したカメラに切り替える（順番に処理して、切り替えが重ならないようにする）
+function camUse(face) {
+  CAM.queue = CAM.queue.then(async () => {
+    if (!camOn() || !S.running || CAM.face === face) return;
+    camStopStream();
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 640 }, height: { ideal: 480 } } });
+      if (!S.running) { s.getTracks().forEach(t => t.stop()); return; }
+      CAM.stream = s; CAM.face = face; CAM.err = "";
+      const v = $("cam-video"); v.srcObject = s; v.classList.toggle("mirror", face === "user"); await v.play().catch(() => {});
+      camState(face === "user" ? "インカメラ（運転手）を映しています" : "アウトカメラ（前方）を映しています");
+    } catch (e) {
+      CAM.err = e.name === "NotAllowedError" ? "カメラの利用が許可されていません" : "カメラを開けませんでした（" + (e.name || "") + "）";
+      camState(CAM.err + "。運行と判定は、カメラなしで続けます");
+    }
+  });
+  return CAM.queue;
+}
+function camBegin() { CAM.passes.clear(); if (camOn()) camUse("user"); else camState("カメラは使っていません"); }
+// 予告が出たら：アウトカメラに切り替えて録画を始める（地点が重なるときは、録画をつなげて1本にする）
+function camPassStart(id) {
+  if (!camOn()) return;
+  CAM.passes.set(id, null);
+  if (CAM.rec) return;
+  camUse("environment").then(() => {
+    if (!CAM.stream || CAM.face !== "environment" || CAM.rec || !CAM.passes.size) return;
+    try {
+      const mime = ["video/webm;codecs=vp8", "video/webm", "video/mp4"].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+      const rec = new MediaRecorder(CAM.stream, mime ? { mimeType: mime, videoBitsPerSecond: 800000 } : { videoBitsPerSecond: 800000 });
+      CAM.chunks = []; CAM.recStart = Date.now(); CAM.rec = rec;
+      rec.ondataavailable = e => { if (e.data && e.data.size) CAM.chunks.push(e.data); };
+      rec.start(1000);
+      camState("● アウトカメラ（前方）で録画しています", true);
+    } catch (e) { camState("録画を始められませんでした（" + (e.name || "") + "）"); }
+  });
+}
+// 判定が出たら：地点が全部終わったところで録画を止め、非停止が1つでもあれば残す。インカメラに戻す
+function camPassEnd(id, info) {
+  if (!CAM.passes.has(id)) return;
+  CAM.passes.set(id, info || { result: null });
+  if ([...CAM.passes.values()].some(v => v === null)) return;   // まだ判定中の地点がある
+  const done = [...CAM.passes.values()]; CAM.passes.clear();
+  camStopRec(done.filter(v => v.result === "非停止")).then(() => camUse("user"));
+}
+function camStopRec(ngList) {
+  const rec = CAM.rec; CAM.rec = null;
+  if (!rec) return Promise.resolve();
+  return new Promise(res => {
+    rec.onstop = async () => {
+      const chunks = CAM.chunks; CAM.chunks = [];
+      if (ngList.length && chunks.length) {
+        const clip = { id: "clip-" + CAM.recStart, runId: RUNS.cur ? RUNS.cur.id : null, t: CAM.recStart, end: Date.now(),
+          label: ngList.map(v => v.label).join("・"), blob: new Blob(chunks, { type: rec.mimeType || "video/webm" }) };
+        try {
+          await runStore("readwrite", st => st.put(clip), "clips");
+          ngList.forEach(v => { v.res.clipId = clip.id; v.ev.clipId = clip.id; });
+          renderResults();
+          camState(`非停止の場面の映像を残しました（${((clip.end - clip.t) / 1000).toFixed(0)}秒）`);
+        } catch (e) { camState("映像を保存できませんでした（" + e.message + "）"); }
+      } else camState("停止を確認したので、録画は捨てました");
+      res();
+    };
+    try { rec.stop(); } catch (e) { res(); }
+  });
+}
+// 運行終了：判定が終わっていない地点の録画は捨て、カメラを止める
+function camFinish() {
+  CAM.passes.clear();
+  return camStopRec([]).then(() => CAM.queue).then(() => { camStopStream(); camState("運行を開始すると起動します"); });
+}
+// 残した映像を再生する
+async function playClip(id, label, box, title, player) {
+  try {
+    const c = await runStore("readonly", st => st.get(id), "clips");
+    if (!c) { showMsg("この映像はこの端末にありません（30日を過ぎて消えたか、映像なしで読み込んだ記録です）。"); return; }
+    const v = $(player); if (v.dataset.url) URL.revokeObjectURL(v.dataset.url);
+    v.dataset.url = URL.createObjectURL(c.blob); v.src = v.dataset.url;
+    $(title).textContent = `${label}（${new Date(c.t).toLocaleTimeString("ja-JP", { hour12: false })}〜、${((c.end - c.t) / 1000).toFixed(0)}秒）`;
+    $(box).hidden = false; v.play().catch(() => {});
+  } catch (e) { showMsg("映像を読み込めませんでした（" + e.message + "）。"); }
 }
 
 // ---- 環境の確認 ----
@@ -1237,6 +1372,14 @@ $("btn-judge-csv").onclick = saveJudgeCsv;
 $("btn-track-csv").onclick = saveTrackCsv;
 $("btn-view-clear").onclick = () => { RUNS.view = null; showView(); };
 $("runs").addEventListener("click", onRunsClick);
+$("results").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) playClip(b.dataset.clip, b.dataset.label, "clip-box", "clip-title", "clip-player"); });
+$("rp-events").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) { e.stopPropagation(); playClip(b.dataset.clip, b.dataset.label, "rp-clip-box", "rp-clip-title", "rp-clip"); } }, true);
+try { const v = localStorage.getItem("gps-cam"); if (v != null) $("cam-on").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
+$("cam-on").addEventListener("change", e => {
+  try { localStorage.setItem("gps-cam", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
+  if (!S.running) return;
+  if (e.target.checked) camUse("user"); else { camFinish(); camState("カメラは使っていません"); }
+});
 $("btn-runs-export").onclick = () => exportRuns(RUNS.list);
 $("run-file").onchange = e => { const fs = [...e.target.files]; if (fs.length) importRuns(fs); e.target.value = ""; };
 $("rp-play").onclick = () => { if (RP.timer) replayPause(); else replayPlay(); };
