@@ -203,8 +203,7 @@
   <section class="card">
     <h2>カメラ</h2>
     <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
-    <label style="display:block; margin-top:4px"><input id="cam-in" type="checkbox"> 地点と地点の間は、インカメラで運転手を映す</label>
-    <p class="note" style="margin-top:2px">右左折地点の予告（100m手前）でアウトカメラ（前方）を起動し、信号の状態を確かめながら録画します。右左折が終わる（判定が出る）とカメラをオフにします。録画は「非停止」のときだけ残し、「停止」のときは捨てます。「地点と地点の間は、インカメラで運転手を映す」を選ぶと、オフにする代わりにインカメラに切り替えます（映すだけで録画はしません）。</p>
+    <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映します。右左折地点の予告（100m手前）でアウトカメラ（前方）に切り替え、信号の状態を確かめながら録画します。右左折が終わる（判定が出る）とインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
     <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色。信号は、地図で前方150m以内に信号機があるときだけ調べる）</label>
     <div class="cam-box">
       <div id="cam-wrap" class="cam-wrap"><video id="cam-video" playsinline muted></video><canvas id="cam-ov"></canvas></div>
@@ -1325,11 +1324,10 @@ function camUse(face) {
 function camBegin() {
   CAM.passes.clear();
   if (!camOn()) camState("カメラは使っていません");
-  else if ($("cam-in").checked) camUse("user");
-  else camState("右左折地点の100m手前でアウトカメラを起動します");
+  else camUse("user");
 }
-// 右左折が終わったら：カメラをオフにする（設定で選んだときはインカメラに切り替える）
-function camRest() { if (camOn() && $("cam-in").checked) return camUse("user"); return camOff(); }
+// 右左折が終わったら：インカメラ（運転手）に戻す
+function camRest() { return camOn() ? camUse("user") : camOff(); }
 function camOff() {
   CAM.queue = CAM.queue.then(() => {
     camStopStream(); aiStop(); aiMsg("");
@@ -1821,11 +1819,7 @@ $("cam-on").addEventListener("change", e => {
   if (!S.running) return;
   if (e.target.checked) camBegin(); else { camFinish(); camState("カメラは使っていません"); }
 });
-try { const v = localStorage.getItem("gps-cam-in"); if (v != null) $("cam-in").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
-$("cam-in").addEventListener("change", e => {
-  try { localStorage.setItem("gps-cam-in", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
-  if (S.running && camOn() && !CAM.rec && !CAM.passes.size) { if (e.target.checked) camUse("user"); else camOff(); }
-});
+
 $("btn-runs-export").onclick = () => exportRuns(RUNS.list);
 $("run-file").onchange = e => { const fs = [...e.target.files]; if (fs.length) importRuns(fs); e.target.value = ""; };
 $("rp-play").onclick = () => { if (RP.timer) replayPause(); else replayPlay(); };
