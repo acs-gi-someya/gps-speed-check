@@ -150,6 +150,19 @@
   .cam-state { font-size: 13px; margin-top: 4px; font-weight: bold; }
   .cam-state.rec { color: var(--red); }
   #clip-box[hidden], #rp-clip-box[hidden] { display: none; }
+  details.howto-box summary { cursor: pointer; font-size: 15px; font-weight: bold; color: var(--navy); list-style: none; }
+  details.howto-box summary::-webkit-details-marker { display: none; }
+  details.howto-box summary::after { content: "　▼"; font-size: 12px; }
+  details.howto-box[open] summary::after { content: "　▲"; }
+  details.howto-box[open] summary { margin-bottom: 8px; }
+  .cams { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .cam-panel { border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-width: 0; }
+  .cam-panel.active { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+  .cam-panel h3 { margin: 0 0 6px; font-size: 14px; }
+  .cam-panel .cam-box { margin-top: 0; max-width: none; }
+  .cam-idle { margin: 0 0 6px; padding: 10px; border-radius: 6px; background: color-mix(in srgb, var(--sub) 10%, transparent); }
+  .cam-idle[hidden] { display: none; }
+  .cam-wrap[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -159,17 +172,17 @@
 </header>
 <div id="alert" class="alert" hidden role="alert"></div>
 <div class="howto-top">
-  <section class="card">
-    <h2>使い方</h2>
+  <details class="card howto-box">
+    <summary>使い方</summary>
     <ol class="howto">
       <li>Androidの「位置情報」をオンにし、Chromeでこのページを開きます（https で開く必要があります）。</li>
-      <li>「運行」の画面で路線を選び、「運行開始」を押します。ブラウザに位置情報の利用を聞かれたら「許可」を選んでください。</li>
+      <li>「運行」の画面で路線を選び、「運行開始」を押します。ブラウザに位置情報とカメラの利用を聞かれたら「許可」を選んでください。</li>
       <li>走ると、右左折地点の100m手前で予告し、30m手前で速度が出ていれば「止まってください」と警告します。通過すると「停止」「非停止」が記録されます。</li>
       <li>停車中に「運行終了」を押します。</li>
       <li>記録の確認、判定・警告の条件の変更、右左折地点の登録は「管理者」の画面で行います。</li>
     </ol>
     <p class="note">運行中は画面を点けたまま、このページを前面に出しておいてください。ほかのアプリに切り替えると、記録が止まる場合があります。位置の記録とルートはこの端末の中だけにあり、どこにも送信しません。</p>
-  </section>
+  </details>
 </div>
 <div class="tabs" role="tablist">
   <button id="tab-run" role="tab" aria-selected="true" aria-controls="panel-run">運行</button>
@@ -202,16 +215,27 @@
 
   <section class="card">
     <h2>カメラ</h2>
-    <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
-    <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映します。右左折地点の予告（100m手前）でアウトカメラ（前方）に切り替え、信号の状態を確かめながら録画します。右左折が終わる（判定が出る）とインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
-    <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色。信号は、地図で前方150m以内に信号機があるときだけ調べる）</label>
-    <div class="cam-box">
+    <div class="cams">
+      <div id="panel-cam-user" class="cam-panel">
+        <h3>インカメラ（運転手）</h3>
+        <div id="holder-user"></div>
+        <p id="idle-user" class="cam-idle note">運行を開始すると起動します。右左折地点の予告のあいだはアウトカメラに切り替わり、右左折が終わると戻ります。</p>
+        <p class="note" style="margin:0">目を閉じている・よそ見・顔が見えない・スマホを持っている、を検知します。映すだけで録画はしません。</p>
+      </div>
+      <div id="panel-cam-environment" class="cam-panel">
+        <h3>アウトカメラ（前方）</h3>
+        <div id="holder-environment"></div>
+        <p id="idle-environment" class="cam-idle note">右左折地点の100m手前（予告）で起動し、右左折が終わるとインカメラに戻します。</p>
+        <p class="note" style="margin:0">信号の色を確かめ（地図で前方150m以内に信号機があるとき）、録画します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。</p>
+      </div>
+    </div>
+    <div id="cam-live" class="cam-box">
       <div id="cam-wrap" class="cam-wrap"><video id="cam-video" playsinline muted></video><canvas id="cam-ov"></canvas></div>
       <div id="cam-state" class="cam-state">運行を開始すると起動します</div>
       <div id="ai-state" class="note" style="margin:2px 0 0"></div>
       <div id="ai-badges" class="ai-badges"></div>
     </div>
-    <p class="note">AIはこのスマホのブラウザの中で動き、映像を外へ送りません（最初に使うとき、AIのモデル約8MBを読み込みます）。検知は試作の基準で、誤検知や見逃しがあります。音声では知らせず、運行の記録の出来事として残します。</p>
+    <p class="note">ブラウザでは2つのカメラを同時に動かせないため、映像が出るのは動いている方の欄だけです。AIはこのスマホのブラウザの中で動き、映像を外へ送りません（最初に使うとき、AIのモデル約8MBを読み込みます）。検知は試作の基準で、誤検知や見逃しがあります。音声では知らせず、運行の記録の出来事として残します。</p>
   </section>
 
   <section class="card">
@@ -1299,7 +1323,15 @@ async function onRunsClick(e) {
 // ---- カメラ（ふだんはインカメラ、地点の近くはアウトカメラで録画。非停止の場面だけ残す） ----
 // ブラウザでは2つのカメラを同時に動かせないため、1台ずつ切り替える（切り替えに0.5〜1秒ほどかかる）
 const CAM = { stream: null, face: null, queue: Promise.resolve(), rec: null, chunks: [], recStart: 0, passes: new Map(), err: "" };
-const camOn = () => $("cam-on").checked && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const camOn = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// 動いているカメラの欄に、映像と検知の結果を移す（もう一方の欄には、いつ起動するかを出す）
+function camPlace(face) {
+  ["user", "environment"].forEach(f => { $("idle-" + f).hidden = f === face; $("panel-cam-" + f).classList.toggle("active", f === face); });
+  const home = $("holder-" + (face || "user"));
+  if ($("cam-live").parentElement !== home) home.appendChild($("cam-live"));
+  if (!face) $("idle-user").hidden = true;
+  $("cam-wrap").hidden = !face;   // カメラが動いているときだけ映像の枠を出す
+}
 function camState(text, rec) { const el = $("cam-state"); el.textContent = text; el.className = "cam-state" + (rec ? " rec" : ""); }
 function camStopStream() { if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; CAM.face = null; $("cam-video").srcObject = null; }
 // 指定したカメラに切り替える（順番に処理して、切り替えが重ならないようにする）
@@ -1313,6 +1345,7 @@ function camUse(face) {
       CAM.stream = s; CAM.face = face; CAM.err = "";
       const v = $("cam-video"); v.srcObject = s; $("cam-wrap").classList.toggle("mirror", face === "user"); await v.play().catch(() => {});
       aiOnCamera(face);
+      camPlace(face);
       camState(face === "user" ? "インカメラ（運転手）を映しています" : "アウトカメラ（前方）を映しています");
     } catch (e) {
       CAM.err = e.name === "NotAllowedError" ? "カメラの利用が許可されていません" : "カメラを開けませんでした（" + (e.name || "") + "）";
@@ -1323,7 +1356,7 @@ function camUse(face) {
 }
 function camBegin() {
   CAM.passes.clear();
-  if (!camOn()) camState("カメラは使っていません");
+  if (!camOn()) camState("このブラウザはカメラを使えません");
   else camUse("user");
 }
 // 右左折が終わったら：インカメラ（運転手）に戻す
@@ -1384,7 +1417,7 @@ function camStopRec(ngList) {
 // 運行終了：判定が終わっていない地点の録画は捨て、カメラを止める
 function camFinish() {
   CAM.passes.clear(); aiStop();
-  return camStopRec([]).then(() => CAM.queue).then(() => { camStopStream(); camState("運行を開始すると起動します"); });
+  return camStopRec([]).then(() => CAM.queue).then(() => { camStopStream(); camPlace(null); camState("運行を開始すると起動します"); });
 }
 // 残した映像を再生する
 async function playClip(id, label, box, title, player) {
@@ -1419,7 +1452,7 @@ const MP_MODEL = {
 };
 const AI = { load: null, face: null, obj: null, timer: null, busy: false, tick: 0, face0: 0, base: [], baseYaw: null, basePitch: null,
   since: {}, off: {}, active: {}, sig: [], sigState: null, sigSeen: 0, lastDraw: [] };
-const aiOn = () => $("ai-on").checked;
+const aiOn = () => true;   // 検知はいつも行う
 function aiMsg(t) { $("ai-state").textContent = t; }
 // モデルを読み込む（最初の1回だけ。GPUで動かせない端末はCPUで動かす）
 function aiLoad() {
@@ -1807,18 +1840,7 @@ $("btn-view-clear").onclick = () => { RUNS.view = null; showView(); };
 $("runs").addEventListener("click", onRunsClick);
 $("results").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) playClip(b.dataset.clip, b.dataset.label, "clip-box", "clip-title", "clip-player"); });
 $("rp-events").addEventListener("click", e => { const b = e.target.closest("button[data-clip]"); if (b) { e.stopPropagation(); playClip(b.dataset.clip, b.dataset.label, "rp-clip-box", "rp-clip-title", "rp-clip"); } }, true);
-try { const v = localStorage.getItem("gps-cam"); if (v != null) $("cam-on").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
-try { const v = localStorage.getItem("gps-ai"); if (v != null) $("ai-on").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
-$("ai-on").addEventListener("change", e => {
-  try { localStorage.setItem("gps-ai", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
-  if (e.target.checked && CAM.face) aiOnCamera(CAM.face);
-  else if (!e.target.checked) { aiStop(); aiMsg(""); }
-});
-$("cam-on").addEventListener("change", e => {
-  try { localStorage.setItem("gps-cam", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
-  if (!S.running) return;
-  if (e.target.checked) camBegin(); else { camFinish(); camState("カメラは使っていません"); }
-});
+camPlace(null);
 
 $("btn-runs-export").onclick = () => exportRuns(RUNS.list);
 $("run-file").onchange = e => { const fs = [...e.target.files]; if (fs.length) importRuns(fs); e.target.value = ""; };
