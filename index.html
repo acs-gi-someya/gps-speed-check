@@ -122,6 +122,8 @@
   .rp-track { position: relative; margin-top: 6px; }
   .rp-marks { position: relative; height: 14px; margin: 0 8px; }
   .rp-marks span { position: absolute; top: 0; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; cursor: pointer; }
+  .rp-marks .turn { background: var(--blue); }
+  .rp-event.turn { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
   .rp-marks .pre { background: var(--amber); } .rp-marks .emer { background: var(--red); }
   .rp-marks .ok { background: var(--green); } .rp-marks .ng { background: #7f1d1d; }
   #rp-slider { width: 100%; margin: 0; }
@@ -264,6 +266,7 @@
       <dt>進む向き（ジャイロとGPSを合成）</dt><dd id="f-fhdg">—</dd>
       <dt>止まっているか（センサー／カメラ）</dt><dd id="f-still">—</dd>
       <dt>位置の補正の大きさ</dt><dd id="f-fpos">—</dd>
+      <dt>曲がりの検出（曲がり基準）</dt><dd id="f-turn">—</dd>
     </dl>
     <p class="note">「センサーで補正」は、ジャイロ・加速度センサー・カメラを組み合わせた値です（管理者の「判定・警告の条件」で使うかを選べます）。使うときは、予告・緊急警告・停止の判定にこの値を使います。</p>
   </section>
@@ -330,7 +333,7 @@
         </table>
       </div>
       <div id="rp-clip-box" class="cam-box" hidden><p id="rp-clip-title" class="note" style="margin:6px 0 4px"></p><video id="rp-clip" controls playsinline></video></div>
-      <p class="note">タイムラインの印：橙＝予告、赤＝緊急警告、緑＝停止、濃い赤＝非停止。出来事の行を押すと、その少し前から見られます。地図の灰色の線が運行全体、紫の線が再生した所までです。</p>
+      <p class="note">タイムラインの印：橙＝予告、赤＝緊急警告、緑＝停止、濃い赤＝非停止、青＝曲がり基準の判定。出来事の行を押すと、その少し前から見られます。地図の灰色の線が運行全体、紫の線が再生した所までです。</p>
     </div>
   </section>
 
@@ -339,8 +342,8 @@
     <p id="results-title" class="note" style="margin:0 0 6px">今の運行（運行中か、最後に終えた運行）</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>信号（AI）</th><th>映像</th><th>実際の動き（参考）</th></tr></thead>
-        <tbody id="results"><tr><td colspan="10" style="text-align:left">まだありません</td></tr></tbody>
+        <thead><tr><th>日時</th><th class="l">路線</th><th class="l">地点</th><th>右左折</th><th>結果</th><th>曲がり基準（比較用）</th><th>通過速度</th><th>停止時間</th><th>最低速度</th><th>緊急警告</th><th>信号（AI）</th><th>映像</th><th>実際の動き（参考）</th></tr></thead>
+        <tbody id="results"><tr><td colspan="13" style="text-align:left">まだありません</td></tr></tbody>
       </table>
     </div>
     <div class="buttons" style="margin-top:8px">
@@ -354,6 +357,7 @@
       <li>地点の30m手前で時速15km以上なら、「止まってください」と緊急警告します。</li>
       <li>地点から半径20m以内で時速1km以下が1秒以上続いたら「停止」、満たさないまま半径20mの外へ出たら「非停止」と記録します。</li>
       <li>「実際の動き」は、予告したときと半径の外へ出たときの向きの差から求めた参考の値で、判定には使いません。</li>
+      <li>「曲がり基準」は、比べるための2つ目の判定です（警告や音声には使いません）。ジャイロで曲がり始めた所をとらえ、そこから20m手前〜曲がり終わるまでに時速1km以下が1秒以上あれば「停止」とします。止まった所は「曲がり始めの何m手前か」を速度×時間で求めるので、GPSの位置のずれの影響を受けません。GPSの位置は、どの地点で曲がったか（地点から60m以内で、右左折の向きが同じ）を見分けるのにだけ使います。ジャイロがない端末ではGPSの向きで代わりに求めます（3〜4秒遅れます）。結果が「判定なし」の行は、曲がり基準では地点で曲がったのに、GPSでは地点の半径20mに入らなかったものです。</li>
     </ul>
   </section>
 
@@ -523,6 +527,7 @@ function onFix(p) {
     fz: fz ? fz.kmh : null, flat: fz ? fz.fix.lat : null, flon: fz ? fz.fix.lon : null, fhdg: fz ? fz.fix.hdg : null,
     still: fz ? fz.still : null, camStill: fz ? fz.camStill : null };
   S.rows.push(row);
+  taFix(fix.t, judge, state, fz ? fz.fix.hdg : (headingBack(JUDGE.HEAD_BACK_M) ?? fix.hdg));
   judgeFix(fz ? fz.fix : fix, judge);
   render(row, fix);
 }
@@ -621,8 +626,14 @@ function finishPass(p, idx, ps, hdgNow, C, rt, t) {
     : Math.abs(turned) > C.UTURN ? "Uターン" : turned > 0 ? "右折" : "左折";
   const stopped = ps.maxRun >= C.stopSec;
   const result = stopped ? "停止" : "非停止";
-  J.results.push({ t: ps.warnT, endT: t, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon,
-    result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned, signal: ps.signal || null });
+  const data = { t: ps.warnT, endT: t, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon,
+    result, passSpd: ps.passSpd, stopSec: ps.maxRun, minSpd: ps.minSpd, minD: ps.minD, emer: ps.emer, move, turned, signal: ps.signal || null, ta: null };
+  // 曲がり基準で先に「判定なし」の行ができていれば、その行に今の判定を入れる。曲がり基準の結果が待っていれば合わせる
+  const k = J.results.findIndex(r => r.idx === idx && r.result === "判定なし" && Math.abs(r.endT - t) < 120000);
+  if (k >= 0) { data.ta = J.results[k].ta; J.results.splice(k, 1); }
+  const pend = TS.pending[idx];
+  if (pend && Math.abs(pend.t - t) < 90000) { data.ta = pend; delete TS.pending[idx]; }
+  J.results.push(data);
   const ev = { t, kind: "result", idx, name: p.name, turn: p.turn, result, lat: p.lat, lon: p.lon };
   J.events.push(ev);
   camPassEnd(p.id, { result, res: J.results[J.results.length - 1], ev, label: `${letter(idx)} ${p.name}` });   // 非停止なら録画を残す
@@ -651,14 +662,18 @@ function viewing() { return RUNS.view || { results: J.results, track: S.rows.map
 function renderResults() {
   const list = viewing().results;
   $("btn-judge-csv").disabled = !list.length; $("btn-track-csv").disabled = !viewing().track.length;
-  if (!list.length) { $("results").innerHTML = '<tr><td colspan="12" style="text-align:left">まだありません</td></tr>'; return; }
+  if (!list.length) { $("results").innerHTML = '<tr><td colspan="13" style="text-align:left">まだありません</td></tr>'; return; }
   $("results").innerHTML = list.slice().reverse().map(r =>
     `<tr><td>${hms(r.t)}</td><td class="l">${esc(r.route)}</td><td class="l">${letter(r.idx)} ${esc(r.name)}</td><td>${r.turn}</td>` +
-    `<td class="${r.result === "停止" ? "res-ok" : "res-ng"}">${r.result}</td><td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
-    `<td>${r.stopSec.toFixed(0)} 秒</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td><td>${r.signal || ""}</td>` +
+    `<td class="${r.result === "停止" ? "res-ok" : r.result === "非停止" ? "res-ng" : "res-skip"}">${r.result}</td>${taCell(r.ta)}<td>${r.passSpd == null ? "" : r.passSpd.toFixed(1) + " km/h"}</td>` +
+    `<td>${r.result === "判定なし" ? "" : r.stopSec.toFixed(0) + " 秒"}</td><td>${r.minSpd == null ? "" : r.minSpd.toFixed(1) + " km/h"}</td><td>${r.emer ? "あり" : ""}</td><td>${r.signal || ""}</td>` +
     `<td>${r.clipId ? `<button data-clip="${r.clipId}" data-label="${esc(letter(r.idx) + " " + r.name)}">再生</button>` : ""}</td>` +
     `<td class="res-skip">${r.move}${r.turned == null ? "" : "（" + (r.turned > 0 ? "右" : "左") + Math.abs(r.turned).toFixed(0) + "°）"}</td></tr>`).join("");
 }
+// 曲がり基準の判定の欄
+const taDetail = ta => ta.result === "停止" ? `（${ta.d >= 0 ? "曲がり始めの" + ta.d.toFixed(0) + "m手前" : "曲がっている途中"}で${ta.sec.toFixed(0)}秒）` : "";
+const taCell = ta => ta === undefined ? "<td></td>" : ta ? `<td class="${ta.result === "停止" ? "res-ok" : "res-ng"}" title="向きの元：${ta.src === "gyro" ? "ジャイロ" : "GPS"}、曲がった角度 ${Math.abs(ta.ang).toFixed(0)}°">${ta.result}<span class="res-skip">${taDetail(ta)}</span></td>`
+  : '<td class="res-skip">検出なし</td>';
 function say(text, urgent) {
   if (!$("voice").checked || !("speechSynthesis" in window)) return;
   if (urgent) speechSynthesis.cancel();   // 緊急警告は、読み上げ中の予告を止めてすぐに出す
@@ -909,6 +924,7 @@ function render(row, fix) {
   $("f-fhdg").textContent = row.fhdg == null ? "—" : Math.round(row.fhdg) + "°";
   $("f-still").textContent = row.still == null ? "—" : `${SENS.has ? (SENS.still ? "センサー：止まっている" : "センサー：動いている") : "センサー：—"}／${SENS.camDiff == null ? "カメラ：使っていない" : (SENS.camStill ? "カメラ：止まっている" : "カメラ：動いている") + `（映像の変化 ${SENS.camDiff.toFixed(1)}）`}`;
   $("f-fpos").textContent = row.flat == null ? "—" : `約 ${dist(row, { lat: row.flat, lon: row.flon }).toFixed(1)} m`;
+  $("f-turn").textContent = taStatus();
 
   const tr = document.createElement("tr");
   tr.innerHTML = `<td>${row.local}</td><td>${f1(row.acc)}</td><td>${f1(row.gps)}</td><td>${row.dt == null ? "" : row.dt.toFixed(2)}</td>`;
@@ -1061,9 +1077,11 @@ function simulate() {
 // ---- 記録のCSV ----
 const runStamp = () => RUNS.view ? stamp(RUNS.view.start) : stamp();
 function saveJudgeCsv() {
-  const head = ["日時", "路線", "印", "地点", "右左折", "結果", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "信号（AI）", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
+  const head = ["日時", "路線", "印", "地点", "右左折", "結果", "曲がり基準", "曲がり基準：止まった所から曲がり始めまでm", "曲がり基準：停止秒", "曲がり基準：曲がった角度", "曲がり基準：向きの元", "通過速度kmh", "停止時間秒", "最低速度kmh", "緊急警告", "信号（AI）", "地点への最短距離m", "実際の動き（参考）", "曲がった角度（参考）"];
   download(`判定結果_${runStamp()}.csv`, [head.join(",")].concat(viewing().results.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }), r.route,
-    letter(r.idx), r.name, r.turn, r.result, f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.signal || "", r.minD.toFixed(1), r.move,
+    letter(r.idx), r.name, r.turn, r.result, r.ta === undefined ? "" : r.ta ? r.ta.result : "検出なし", r.ta && r.ta.result === "停止" ? r.ta.d.toFixed(1) : "", r.ta && r.ta.result === "停止" ? r.ta.sec.toFixed(1) : "",
+    r.ta ? Math.round(r.ta.ang) : "", r.ta ? (r.ta.src === "gyro" ? "ジャイロ" : "GPS") : "",
+    f1(r.passSpd), r.stopSec.toFixed(1), f1(r.minSpd), r.emer ? "あり" : "なし", r.signal || "", r.minD == null ? "" : r.minD.toFixed(1), r.move,
     r.turned == null ? "" : r.turned.toFixed(0)].map(csvCell).join(","))));
 }
 
@@ -1128,7 +1146,7 @@ async function renderRuns() {
   const dt = t => new Date(t).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const dur = r => { const m = Math.round(((r.end || (r.track.length ? r.track[r.track.length - 1].t : r.start)) - r.start) / 60000); return m < 60 ? m + "分" : Math.floor(m / 60) + "時間" + (m % 60) + "分"; };
   $("runs").innerHTML = RUNS.list.length ? RUNS.list.map(r => {
-    const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.length - ok;
+    const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.filter(x => x.result === "非停止").length;
     return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l" title="${esc(r.routeName)}">${esc(r.fileName || runFileName(r))}${r.demo ? "（映像あり）" : ""}</td>` +
       `<td>${dur(r)}</td><td>${r.results.length}</td><td class="res-ok">${ok}</td><td class="res-ng">${ng}</td>` +
       `<td><button data-act="view">表示</button> <button data-act="export">書き出す</button> <button data-act="del">削除</button></td></tr>`;
@@ -1216,9 +1234,10 @@ const ptLabel = e => `${letter(e.idx)} ${e.name}${e.name.includes(e.turn) ? "" :
 const evText = e => e.kind === "pre" ? `予告：${ptLabel(e)}`
   : e.kind === "driver" ? `運転手（AI）：${AI_ACT[e.act] || e.act}${e.end ? "（" + Math.max(1, Math.round((e.end - e.t) / 1000)) + "秒）" : ""}`
   : e.kind === "signal" ? `信号（AI）：${e.color}`
+  : e.kind === "turn" ? `曲がり基準：${e.idx != null ? ptLabel(e) : "登録外の所で" + e.turn}（${Math.abs(e.ang).toFixed(0)}°）：${e.result}${e.result === "停止" ? taDetail(e) : ""}`
   : e.kind === "emer" ? `緊急警告「止まってください」：${letter(e.idx)} ${e.name}${e.spd != null ? "（時速" + e.spd.toFixed(0) + "km）" : ""}`
   : `${ptLabel(e)}：${e.result}`;
-const evClass = e => e.kind === "result" ? (e.result === "停止" ? "ok" : "ng") : e.kind === "driver" ? "drv" : e.kind === "signal" ? "sig" : e.kind;
+const evClass = e => e.kind === "turn" ? "turn" : e.kind === "result" ? (e.result === "停止" ? "ok" : "ng") : e.kind === "driver" ? "drv" : e.kind === "signal" ? "sig" : e.kind;
 // 時刻 T（ミリ秒）の位置の記録の番号（T以前で一番新しいもの）
 function trackIndex(tr, T) {
   let lo = 0, hi = tr.length - 1;
@@ -1808,6 +1827,7 @@ function onMotion(e) {
   // 止まっている間に、ジャイロのずれ（回っていないのに出る値）を測って差し引く
   if (SENS.still) { SENS.bias = (SENS.bias * SENS.biasN + yaw) / (SENS.biasN + 1); SENS.biasN = Math.min(SENS.biasN + 1, 500); }
   SENS.yawRate = yaw - SENS.bias;
+  if (rr && rr.alpha != null) { SENS.gyroOk = true; if (dt > 0) TS.yaw -= SENS.yawRate * dt; }   // 曲がり基準：右回りを＋
   if (SENS.hdg != null && dt > 0) SENS.hdg = ((SENS.hdg - SENS.yawRate * dt) % 360 + 360) % 360;   // 向きは右回りが＋
 }
 // 前方の映像の変化：画面の下半分（道路）を小さくして、前のコマとの明るさの差の平均を求める
@@ -1839,10 +1859,13 @@ function sensStart() {
   }
   clearInterval(SENS.camTimer); SENS.camTimer = setInterval(camMotionTick, 250);
   clearInterval(SENS.drTimer); SENS.drTimer = setInterval(deadReckon, 1000);
+  SENS.gyroOk = false; taReset();
+  clearInterval(TS.timer); TS.timer = setInterval(() => { if (SENS.gyroOk) taSample(Date.now(), TS.yaw, "gyro"); }, 200);
 }
 function sensStop() {
   window.removeEventListener("devicemotion", onMotion);
   clearInterval(SENS.camTimer); clearInterval(SENS.drTimer); SENS.camTimer = SENS.drTimer = null; SENS.camDiff = null;
+  clearInterval(TS.timer); TS.timer = null;
 }
 // GPSを1回受け取るたびに、向き・速度・位置を補う
 function fuse(fix, rawKmh) {
@@ -1880,9 +1903,137 @@ function deadReckon() {
   const drFix = { t: SENS.pos.t, lat: SENS.pos.lat, lon: SENS.pos.lon, acc: Math.sqrt(SENS.var), spd: kmhNow / 3.6, hdg: SENS.hdg, dr: true };
   S.rows.push({ time: new Date(drFix.t).toISOString(), local: hms(drFix.t), sec: (drFix.t - S.startT) / 1000, lat: drFix.lat, lon: drFix.lon, acc: null,
     gps: null, win: null, state: kmhNow > 0 ? "move" : "stop", fz: kmhNow, flat: drFix.lat, flon: drFix.lon, fhdg: SENS.hdg, still: SENS.still, camStill: null, dr: true });
+  taFix(drFix.t, kmhNow, kmhNow > 0 ? "move" : "stop", SENS.hdg);
   judgeFix(drFix, kmhNow);
   if (S.marker) S.marker.setLatLng([drFix.lat, drFix.lon]);
   $("f-fpos").textContent = `GPSが途切れています。推定で位置を進めています（${Math.round(gap / 1000)}秒）`;
+}
+
+// ---- 曲がり基準の判定（比較用）：ジャイロで曲がり始めをとらえ、その手前で止まったかを、走った距離（速度×時間）で調べる ----
+// GPSの位置のずれ（スマホでは10m以上もある）の影響を受けずに、止まった所が曲がり角の何m手前かが分かる
+const TA = {
+  RATE_ON: 5,      // 向きの変化がこの値（度/秒）を超えたら曲がり始めとみなす
+  RATE_OFF: 1.5,   // この値未満なら曲がっていない。曲がり始めは、この値を超えた所までさかのぼる
+  END_SEC: 1.5,    // 走りながら、この秒数だけ曲がっていない状態が続いたら曲がり終わり（止まっている間は曲がりの途中とみなす）
+  MIN_DEG: 45,     // 合計の向きの変化がこの範囲なら右左折（小さいものは車線変更・カーブ、大きいものはUターン）
+  MAX_DEG: 150,
+  MAX_SEC: 40,     // 走っている時間がこれより長い曲がりは、カーブなので数えない
+  MATCH_M: 60,     // 曲がった所の近く（この距離以内）に、右左折の向きが同じ地点があれば、その地点の判定とする
+};
+const TS = { yaw: 0, buf: [], odo: [], odoNow: 0, lastFix: null, stops: [], turn: null, lastEnd: 0, lastHdg: null, pending: {}, timer: null, rate: 0, src: null };
+function taReset() {
+  clearInterval(TS.timer);
+  Object.assign(TS, { yaw: 0, buf: [], odo: [], odoNow: 0, lastFix: null, stops: [], turn: null, lastEnd: 0, lastHdg: null, pending: {}, timer: null, rate: 0, src: null });
+}
+// GPSを受け取るたびに：走った距離を積み上げ、停止の区間を残す。ジャイロがなければ、GPSの向きの変化で代わりに曲がりを調べる
+function taFix(t, kmhNow, state, hdg) {
+  const L = TS.lastFix;
+  if (L && t > L.t && kmhNow != null) TS.odoNow += ((L.kmh ?? kmhNow) + kmhNow) / 2 / 3.6 * Math.min(10, (t - L.t) / 1000);
+  TS.lastFix = { t, kmh: kmhNow };
+  TS.odo.push({ t, d: TS.odoNow }); while (TS.odo.length > 600) TS.odo.shift();
+  TS.moving = state === "move";
+  if (state === "stop") {
+    const st = TS.stops[TS.stops.length - 1], t0 = S.stopStart ? S.stopStart.t : t;
+    if (st && st.t0 === t0) st.t1 = t; else TS.stops.push({ t0, t1: t });
+    while (TS.stops.length > 30) TS.stops.shift();
+  }
+  if (!SENS.gyroOk && hdg != null && kmhNow != null && kmhNow > 5) {   // 遅いときのGPSの向きはぶれるので使わない
+    if (TS.lastHdg != null) TS.yaw += turnDiff(TS.lastHdg, hdg);
+    TS.lastHdg = hdg;
+    taSample(t, TS.yaw, "gps");
+  }
+}
+// 時刻 t に走っていた距離（GPSの受信の間は直線で補う）
+function taOdoAt(t) {
+  const o = TS.odo; if (!o.length) return 0;
+  if (t <= o[0].t) return o[0].d;
+  for (let i = o.length - 1; i > 0; i--) if (o[i - 1].t <= t) {
+    if (t >= o[i].t) return o[i].d;
+    return o[i - 1].d + (o[i].d - o[i - 1].d) * (t - o[i - 1].t) / (o[i].t - o[i - 1].t);
+  }
+  return o[o.length - 1].d;
+}
+function taSample(t, yaw, src) {
+  TS.src = src;
+  const b = TS.buf; b.push({ t, yaw, rate: null });
+  while (b.length && t - b[0].t > 90000) b.shift();
+  let j = b.length - 1; while (j > 0 && t - b[j - 1].t <= 1000) j--;   // 1秒前の値と比べて、向きの変化の速さを求める
+  if (src === "gps") j = Math.max(0, b.length - 3);   // GPSの向きはぶれるので、2回前の受信と比べる
+  let sec = (t - b[j].t) / 1000;
+  if (src === "gps") sec = Math.min(sec, (b.length - 1 - j) * 1.2);   // 止まっていた間（GPSの向きを使わない間）は数えない
+  const rate = sec >= 0.4 ? (yaw - b[j].yaw) / sec : 0;
+  b[b.length - 1].rate = rate; TS.rate = rate;
+  const ON = src === "gps" ? TA.RATE_ON * 1.6 : TA.RATE_ON, OFF = src === "gps" ? TA.RATE_OFF * 2.7 : TA.RATE_OFF;   // GPSのときは、ぶれを曲がりと見なさないよう厳しくする
+  if (!TS.turn) {
+    if (Math.abs(rate) > ON) {
+      const sgn = Math.sign(rate); let k = b.length - 1;
+      while (k > 0 && b[k - 1].rate != null && b[k - 1].rate * sgn > OFF && b[k - 1].t > TS.lastEnd) k--;
+      const st = b[Math.max(0, k - (src === "gps" ? 1 : 0))];
+      TS.turn = { sgn, t0: st.t, yaw0: st.yaw, quiet: null, moveSec: 0, lastT: t };
+    }
+    return;
+  }
+  const tr = TS.turn;
+  if (!TS.moving && Math.abs(yaw - tr.yaw0) < 10) { TS.turn = null; return; }   // ほとんど曲がらないうちに止まったら、曲がりの途中とはみなさない
+  if (TS.moving) tr.moveSec += (t - tr.lastT) / 1000;
+  tr.lastT = t;
+  if (tr.moveSec > TA.MAX_SEC) { TS.turn = null; TS.lastEnd = t; return; }
+  const turning = rate * tr.sgn >= OFF;
+  if (turning || !TS.moving) tr.quiet = null;
+  else if (!tr.quiet) tr.quiet = { t, yaw };
+  if (tr.quiet && t - tr.quiet.t >= TA.END_SEC * 1000) {
+    TS.turn = null; TS.lastEnd = tr.quiet.t;
+    const ang = tr.quiet.yaw - tr.yaw0;
+    if (Math.abs(ang) >= TA.MIN_DEG && Math.abs(ang) <= TA.MAX_DEG) taTurn(tr.t0, tr.quiet.t, ang);
+  }
+}
+// 右左折を見つけたら：曲がり始めの20m手前〜曲がり終わりの間に停止があったかを調べ、近くの地点の判定として残す
+function taTurn(t0, t1, ang) {
+  const C = settings(), d0 = taOdoAt(t0), prevEnd = TS.prevTurnEnd || 0;
+  let best = null;
+  TS.stops.forEach(s => {
+    const sec = (s.t1 - s.t0) / 1000;
+    if (s.t1 < prevEnd || s.t0 > t1 || sec < C.stopSec) return;
+    const d = d0 - taOdoAt(s.t1);   // 動き出した所から曲がり始めまでの距離（負なら、曲がっている途中で止まった）
+    if (d > C.stopRadius) return;
+    if (!best || s.t1 > best.t1) best = { t1: s.t1, d, sec };
+  });
+  TS.prevTurnEnd = t1;
+  const dir = ang > 0 ? "右折" : "左折";
+  const ta = { t: t1, tStart: t0, dir, ang, result: best ? "停止" : "非停止", d: best ? best.d : null, sec: best ? best.sec : 0, src: TS.src };
+  // どの地点で曲がったか：曲がっている途中の位置（補正後）で、近くの同じ向きの地点を探す
+  const tm = (t0 + t1) / 2, row = S.rows.length ? S.rows[trackIndex(S.rows.map(r => ({ t: Date.parse(r.time) })), tm)] : null;
+  const pos = row ? { lat: row.flat ?? row.lat, lon: row.flon ?? row.lon } : null;
+  const rt = curRoute(); let idx = null, bd = Infinity;
+  if (pos && rt) rt.points.forEach((p, i) => { const dd = dist(pos, p); if (p.turn === dir && dd <= TA.MATCH_M && dd < bd) { bd = dd; idx = i; } });
+  const p = idx != null ? rt.points[idx] : null;
+  const ev = { t: t0, kind: "turn", idx, name: p ? p.name : null, turn: dir, result: ta.result, d: ta.d, sec: ta.sec, ang, lat: pos && pos.lat, lon: pos && pos.lon };
+  J.events.push(ev);
+  if (idx == null) return;
+  ta.idx = idx;
+  // 同じ地点で曲がりが2回以上見つかったとき（ふらつきなど）は、大きく曲がった方をその地点の曲がりとする
+  const bigger = old => !old || Math.abs(ang) > Math.abs(old.ang);
+  // 今の判定の結果がもう出ていれば、その行に合わせる。まだなら待ち、30秒たっても出なければ「判定なし」の行を作る
+  for (let i = J.results.length - 1; i >= 0; i--) {
+    const r = J.results[i];
+    if (r.idx === idx && Math.abs(r.endT - t1) < 90000) { if (bigger(r.ta)) { r.ta = ta; renderResults(); } return; }
+  }
+  if (!bigger(TS.pending[idx])) return;
+  TS.pending[idx] = ta;
+  setTimeout(() => {
+    if (TS.pending[idx] !== ta) return;
+    delete TS.pending[idx];
+    if (J.results.some(r => r.idx === idx && Math.abs(r.endT - t1) < 120000)) return;
+    J.results.push({ t: t0, endT: t1, route: rt.name, idx, name: p.name, turn: p.turn, lat: p.lat, lon: p.lon, result: "判定なし",
+      passSpd: null, stopSec: 0, minSpd: null, minD: null, emer: false, move: dir, turned: ang, signal: null, ta });
+    renderResults();
+  }, 30000);
+}
+function taStatus() {
+  if (!S.running) return "—";
+  const src = SENS.gyroOk ? "ジャイロ" : "GPSの向き（ジャイロなし）";
+  const now = TS.turn ? `曲がっている途中（${Math.abs(TS.yaw - TS.turn.yaw0).toFixed(0)}°）` : "直進";
+  return `${src}：${TS.rate >= 0 ? "右" : "左"} ${Math.abs(TS.rate).toFixed(1)}°/秒・${now}・走った距離 ${TS.odoNow.toFixed(0)} m`;
 }
 
 // ---- 環境の確認 ----
