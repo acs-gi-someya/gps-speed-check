@@ -135,7 +135,7 @@
   #rp-events tr.now td { font-weight: bold; background: color-mix(in srgb, var(--blue) 10%, transparent); }
   #replay[hidden] { display: none; }
   .cam-box { margin-top: 8px; max-width: 360px; }
-  #cam-video, #clip-player, #rp-clip { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; display: block; }
+  #cam-video, #clip-player, #rp-clip, #rp-demo { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; display: block; }
   .cam-wrap { position: relative; }
   .cam-wrap.mirror { transform: scaleX(-1); }
   #cam-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -149,7 +149,9 @@
   .rp-event.sig { background: color-mix(in srgb, #0f9d8a 16%, transparent); color: #0f9d8a; }
   .cam-state { font-size: 13px; margin-top: 4px; font-weight: bold; }
   .cam-state.rec { color: var(--red); }
-  #clip-box[hidden], #rp-clip-box[hidden] { display: none; }
+  #clip-box[hidden], #rp-clip-box[hidden], #rp-demo-box[hidden], #rp-demo[hidden] { display: none; }
+  .rp-demo-none { width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px; box-sizing: border-box; background: color-mix(in srgb, var(--sub) 12%, transparent); color: var(--sub); }
+  .rp-demo-none[hidden] { display: none; }
   details.howto-box summary { cursor: pointer; font-size: 15px; font-weight: bold; color: var(--navy); list-style: none; }
   details.howto-box summary::-webkit-details-marker { display: none; }
   details.howto-box summary::after { content: "　▼"; font-size: 12px; }
@@ -204,6 +206,9 @@
     <div class="setting" style="margin-top:10px">
       <label><input id="voice" type="checkbox" checked> 音声で知らせる</label>
     </div>
+    <div class="setting">
+      <label><input id="demo-on" type="checkbox"> デモ用（カメラの映像を運行開始から終了まですべて録画し、「管理者」の再生で見られるようにする）</label>
+    </div>
   </section>
 
   <section class="card">
@@ -220,13 +225,13 @@
         <h3>インカメラ（運転手）</h3>
         <div id="holder-user"></div>
         <p id="idle-user" class="cam-idle note">運行を開始すると起動します。右左折地点の予告のあいだはアウトカメラに切り替わり、右左折が終わると戻ります。</p>
-        <p class="note" style="margin:0">目を閉じている・よそ見・顔が見えない・スマホを持っている、を検知します。映すだけで録画はしません。</p>
+        <p class="note" style="margin:0">目を閉じている・よそ見・顔が見えない・スマホを持っている、を検知します。映すだけで録画はしません（「デモ用」のときは録画します）。</p>
       </div>
       <div id="panel-cam-environment" class="cam-panel">
         <h3>アウトカメラ（前方）</h3>
         <div id="holder-environment"></div>
         <p id="idle-environment" class="cam-idle note">右左折地点の100m手前（予告）で起動し、右左折が終わるとインカメラに戻します。</p>
-        <p class="note" style="margin:0">信号の色を確かめ（地図で前方150m以内に信号機があるとき）、録画します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。</p>
+        <p class="note" style="margin:0">信号の色を確かめ（地図で前方150m以内に信号機があるとき）、録画します。録画は「非停止」のときだけ残し、「停止」のときは捨てます（「デモ用」のときは、すべて残します）。</p>
       </div>
     </div>
     <div id="cam-live" class="cam-box">
@@ -318,6 +323,11 @@
         <input id="rp-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="再生する時刻">
       </div>
       <div id="rp-event" class="rp-event"></div>
+      <div id="rp-demo-box" class="cam-box" hidden>
+        <p id="rp-demo-title" class="note" style="margin:6px 0 4px">カメラの映像</p>
+        <video id="rp-demo" playsinline muted></video>
+        <div id="rp-demo-none" class="rp-demo-none" hidden>この時刻の映像はありません</div>
+      </div>
       <dl class="facts">
         <dt>時刻</dt><dd id="rp-clock">—</dd>
         <dt>速度（GPS）</dt><dd id="rp-speedv">—</dd>
@@ -971,7 +981,7 @@ async function keepAwake() {
 function setRunning(on) {
   S.running = on;
   const b = $("btn-run"); b.textContent = on ? "運行終了" : "運行開始"; b.classList.toggle("running", on);
-  $("route-sel").disabled = on;
+  $("route-sel").disabled = on; $("demo-on").disabled = on;
   if (!on) $("state").textContent = S.rows.length ? "運行を終了しました" : "未計測";
 }
 // GPSを5秒以上受信できないときは、警告できない状態であることを表示する（FR-13）
@@ -1111,7 +1121,7 @@ async function runStore(mode, fn, store = "runs") {
 }
 function beginRun(sim) {
   const rt = curRoute();
-  RUNS.cur = { id: "run-" + Date.now(), start: Date.now(), end: null, routeId: rt.id, routeName: rt.name, sim: !!sim, settings: settings(), results: [], track: [] };
+  RUNS.cur = { id: "run-" + Date.now(), start: Date.now(), end: null, routeId: rt.id, routeName: rt.name, sim: !!sim, demo: demoOn(), settings: settings(), results: [], track: [] };
   RUNS.view = null; showView();
   clearInterval(RUNS.timer); RUNS.timer = setInterval(() => saveRun(false), 30000);
   saveRun(false);
@@ -1135,7 +1145,7 @@ async function renderRuns() {
   const dur = r => { const m = Math.round(((r.end || (r.track.length ? r.track[r.track.length - 1].t : r.start)) - r.start) / 60000); return m < 60 ? m + "分" : Math.floor(m / 60) + "時間" + (m % 60) + "分"; };
   $("runs").innerHTML = RUNS.list.length ? RUNS.list.map(r => {
     const ok = r.results.filter(x => x.result === "停止").length, ng = r.results.length - ok;
-    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l" title="${esc(r.routeName)}">${esc(r.fileName || runFileName(r))}</td>` +
+    return `<tr data-run="${r.id}"><td>${dt(r.start)}</td><td>${r.end ? dt(r.end) : "途中で終了"}</td><td class="l" title="${esc(r.routeName)}">${esc(r.fileName || runFileName(r))}${r.demo ? "（映像あり）" : ""}</td>` +
       `<td>${dur(r)}</td><td>${r.results.length}</td><td class="res-ok">${ok}</td><td class="res-ng">${ng}</td>` +
       `<td><button data-act="view">表示</button> <button data-act="export">書き出す</button> <button data-act="del">削除</button></td></tr>`;
   }).join("") : '<tr><td colspan="8" style="text-align:left">まだありません</td></tr>';
@@ -1234,6 +1244,7 @@ function trackIndex(tr, T) {
 }
 function replayInit(run) {
   replayPause(); $("rp-clip-box").hidden = true;
+  rpDemoLoad(run && run.track.length ? run : null);
   RP.run = run && run.track.length ? run : null;
   $("replay").hidden = !RP.run;
   $("rp-title").textContent = RP.run ? `再生中の運行：${new Date(run.start).toLocaleString("ja-JP", { hour12: false })} 開始、${run.routeName}${run.sim ? "（模擬）" : ""}`
@@ -1289,6 +1300,49 @@ function replaySeek(sec) {
     const k = +row.dataset.i; if (isNaN(k)) return;
     row.className = k === last ? "now" : k > last ? "future" : "";
   });
+  rpDemoSync(T);
+}
+// デモ用に録画した運行なら、その運行の映像（1分ごとの区切り）を読み込む
+async function rpDemoLoad(run) {
+  const v = $("rp-demo");
+  v.pause(); if (v.dataset.url) URL.revokeObjectURL(v.dataset.url);
+  v.removeAttribute("src"); v.dataset.url = ""; v.load();
+  RP.segs = []; RP.seg = null; RP.segReady = false;
+  $("rp-demo-box").hidden = true;
+  if (!run) return;
+  try { RP.segs = ((await runStore("readonly", st => st.getAll(), "clips")) || []).filter(c => c.demo && c.runId === run.id).sort((a, b) => a.t - b.t); }
+  catch (e) { RP.segs = []; }
+  if (RP.run !== run) return;
+  if (!RP.segs.length) {
+    if (run.demo) { $("rp-demo-box").hidden = false; v.hidden = true; $("rp-demo-none").hidden = false; $("rp-demo-none").textContent = "この運行の映像はこの端末にありません（30日を過ぎて消えたか、映像なしで読み込んだ記録です）"; $("rp-demo-title").textContent = "カメラの映像"; }
+    return;
+  }
+  $("rp-demo-box").hidden = false;
+  rpDemoSync(RP.t0 + RP.t * 1000);
+}
+function rpDemoSync(T) {
+  if (!RP.segs || !RP.segs.length) return;
+  const v = $("rp-demo"), seg = RP.segs.find(c => T >= c.t && T < c.end), none = $("rp-demo-none");
+  const playing = !!RP.timer, rate = +$("rp-speed").value || 1;
+  if (!seg) {
+    v.pause(); v.hidden = true; none.hidden = false; none.textContent = "この時刻の映像はありません（カメラの切り替え中など）";
+    $("rp-demo-title").textContent = "カメラの映像"; return;
+  }
+  v.hidden = false; none.hidden = true;
+  $("rp-demo-title").textContent = `${seg.label || faceName(seg.face)}（${hms(seg.t)}〜${hms(seg.end)} の録画）`;
+  const pos = (T - seg.t) / 1000;
+  if (RP.seg !== seg) {
+    RP.seg = seg; RP.segReady = false;
+    if (v.dataset.url) URL.revokeObjectURL(v.dataset.url);
+    v.dataset.url = URL.createObjectURL(seg.blob); v.src = v.dataset.url;
+    v.onloadeddata = () => { if (RP.seg !== seg) return; RP.segReady = true; rpDemoSync(RP.t0 + RP.t * 1000); };
+    return;
+  }
+  if (!RP.segReady) return;
+  // 再生中は1.5秒以上ずれたときだけ合わせ直す（細かく合わせると映像がかくつくため）。止めているときは、その時刻のコマを出す
+  if (Math.abs(v.currentTime - pos) > (playing ? 1.5 : 0.3)) { try { v.currentTime = pos; } catch (e) { /* 読み込み中 */ } }
+  v.playbackRate = rate;
+  if (playing) { if (v.paused) v.play().catch(() => {}); } else if (!v.paused) v.pause();
 }
 function replayPlay() {
   if (!RP.run) return;
@@ -1301,7 +1355,7 @@ function replayPlay() {
     if (nt >= RP.dur) replayPause();
   }, 100);
 }
-function replayPause() { clearInterval(RP.timer); RP.timer = null; $("rp-play").textContent = "▶ 再生"; }
+function replayPause() { clearInterval(RP.timer); RP.timer = null; $("rp-play").textContent = "▶ 再生"; $("rp-demo").pause(); }
 async function onRunsClick(e) {
   const b = e.target.closest("button[data-act]"), tr = e.target.closest("tr[data-run]"); if (!b || !tr) return;
   const r = RUNS.list.find(x => x.id === tr.dataset.run); if (!r) return;
@@ -1338,6 +1392,7 @@ function camStopStream() { if (CAM.stream) CAM.stream.getTracks().forEach(t => t
 function camUse(face) {
   CAM.queue = CAM.queue.then(async () => {
     if (!camOn() || !S.running || CAM.face === face) return;
+    await segStop();
     camStopStream();
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 640 }, height: { ideal: 480 } } });
@@ -1347,6 +1402,7 @@ function camUse(face) {
       aiOnCamera(face);
       camPlace(face);
       camState(face === "user" ? "インカメラ（運転手）を映しています" : "アウトカメラ（前方）を映しています");
+      segStart();
     } catch (e) {
       CAM.err = e.name === "NotAllowedError" ? "カメラの利用が許可されていません" : "カメラを開けませんでした（" + (e.name || "") + "）";
       camState(CAM.err + "。運行と判定は、カメラなしで続けます");
@@ -1362,7 +1418,8 @@ function camBegin() {
 // 右左折が終わったら：インカメラ（運転手）に戻す
 function camRest() { return camOn() ? camUse("user") : camOff(); }
 function camOff() {
-  CAM.queue = CAM.queue.then(() => {
+  CAM.queue = CAM.queue.then(async () => {
+    await segStop();
     camStopStream(); aiStop(); aiMsg("");
     if (S.running) camState("カメラはオフです（次の右左折地点の100m手前で起動します）");
   });
@@ -1372,6 +1429,7 @@ function camOff() {
 function camPassStart(id) {
   if (!camOn()) return;
   CAM.passes.set(id, null);
+  if (demoOn()) { camUse("environment"); return; }
   if (CAM.rec) return;
   camUse("environment").then(() => {
     if (!CAM.stream || CAM.face !== "environment" || CAM.rec || !CAM.passes.size) return;
@@ -1417,8 +1475,51 @@ function camStopRec(ngList) {
 // 運行終了：判定が終わっていない地点の録画は捨て、カメラを止める
 function camFinish() {
   CAM.passes.clear(); aiStop();
-  return camStopRec([]).then(() => CAM.queue).then(() => { camStopStream(); camPlace(null); camState("運行を開始すると起動します"); });
+  return camStopRec([]).then(() => CAM.queue).then(() => segStop()).then(() => { camStopStream(); camPlace(null); camState("運行を開始すると起動します"); });
 }
+// ---- デモ用の録画：運行中のカメラの映像をすべて、1分ごとに区切って残す ----
+const demoOn = () => $("demo-on").checked;
+const SEG = { rec: null, chunks: [], start: 0, face: null, runId: null, timer: null, SEC: 60 };
+const faceName = f => f === "user" ? "インカメラ（運転手）" : "アウトカメラ（前方）";
+function segStart() {
+  if (!demoOn() || !S.running || !CAM.stream || SEG.rec || !window.MediaRecorder) return;
+  try {
+    const mime = ["video/webm;codecs=vp8", "video/webm", "video/mp4"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+    const rec = new MediaRecorder(CAM.stream, mime ? { mimeType: mime, videoBitsPerSecond: 800000 } : { videoBitsPerSecond: 800000 });
+    SEG.chunks = []; SEG.start = Date.now(); SEG.face = CAM.face; SEG.runId = RUNS.cur ? RUNS.cur.id : null; SEG.rec = rec;
+    rec.ondataavailable = e => { if (e.data && e.data.size) SEG.chunks.push(e.data); };
+    rec.start(1000);
+    camState(faceName(CAM.face) + "を映しています　● 録画中（デモ用）", true);
+    // 1分たったら区切る（カメラの切り替えと重ならないよう、同じ順番待ちに入れる）
+    clearTimeout(SEG.timer);
+    SEG.timer = setTimeout(() => { CAM.queue = CAM.queue.then(async () => { if (SEG.rec === rec) { await segStop(); segStart(); } }); }, SEG.SEC * 1000);
+  } catch (e) { camState("録画を始められませんでした（" + (e.name || "") + "）"); }
+}
+function segStop() {
+  clearTimeout(SEG.timer);
+  const rec = SEG.rec; SEG.rec = null;
+  if (!rec) return Promise.resolve();
+  return new Promise(res => {
+    rec.onstop = async () => {
+      const chunks = SEG.chunks; SEG.chunks = [];
+      if (chunks.length) {
+        const clip = { id: "seg-" + SEG.start, runId: SEG.runId, t: SEG.start, end: Date.now(), face: SEG.face, demo: true,
+          label: faceName(SEG.face), blob: new Blob(chunks, { type: rec.mimeType || "video/webm" }) };
+        try {
+          await runStore("readwrite", st => st.put(clip), "clips");
+          // この区切りの間に出た判定に、映像を結びつける（判定の記録の「映像」から見られるように）
+          const inSeg = t => t >= clip.t && t <= clip.end;
+          J.results.forEach(r => { if (!r.clipId && inSeg(r.endT || r.t)) r.clipId = clip.id; });
+          J.events.forEach(e => { if (e.kind === "result" && !e.clipId && inSeg(e.t)) e.clipId = clip.id; });
+          renderResults();
+        } catch (e) { camState("映像を保存できませんでした（" + e.message + "）"); }
+      }
+      res();
+    };
+    try { rec.stop(); } catch (e) { res(); }
+  });
+}
+
 // 残した映像を再生する
 async function playClip(id, label, box, title, player) {
   try {
@@ -1851,6 +1952,8 @@ $("rp-events").addEventListener("click", e => { const tr = e.target.closest("tr[
 $("rp-marks").addEventListener("click", e => { const m = e.target.closest("span[data-i]"); if (m) jumpTo(+m.dataset.i); });
 $("alert").onclick = () => { $("alert").hidden = true; };
 Object.values(CFG_IDS).forEach(id => $(id).addEventListener("change", () => { saveSettings(); drawPoints(); }));
+try { $("demo-on").checked = localStorage.getItem("gps-demo") === "1"; } catch (e) { /* 保存できない環境 */ }
+$("demo-on").addEventListener("change", e => { try { localStorage.setItem("gps-demo", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ } });
 try { const v = localStorage.getItem("gps-fuse"); if (v != null) $("cfg-fuse").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
 $("cfg-fuse").addEventListener("change", e => { try { localStorage.setItem("gps-fuse", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ } });
 $("btn-cfg-reset").onclick = () => { for (const k in CFG_IDS) $(CFG_IDS[k]).value = DEFAULTS[k]; saveSettings(); drawPoints(); };
