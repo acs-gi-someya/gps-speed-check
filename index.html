@@ -203,7 +203,8 @@
   <section class="card">
     <h2>カメラ</h2>
     <label><input id="cam-on" type="checkbox" checked> カメラを使う</label>
-    <p class="note" style="margin-top:2px">ふだんはインカメラ（運転手）を映し、右左折地点の予告（100m手前）からアウトカメラ（前方）に切り替えて録画します。判定が終わるとインカメラに戻します。録画は「非停止」のときだけ残し、「停止」のときは捨てます。インカメラは映すだけで、録画しません。</p>
+    <label style="display:block; margin-top:4px"><input id="cam-in" type="checkbox"> 地点と地点の間は、インカメラで運転手を映す</label>
+    <p class="note" style="margin-top:2px">右左折地点の予告（100m手前）でアウトカメラ（前方）を起動し、信号の状態を確かめながら録画します。右左折が終わる（判定が出る）とカメラをオフにします。録画は「非停止」のときだけ残し、「停止」のときは捨てます。「地点と地点の間は、インカメラで運転手を映す」を選ぶと、オフにする代わりにインカメラに切り替えます（映すだけで録画はしません）。</p>
     <label style="display:block; margin-top:4px"><input id="ai-on" type="checkbox" checked> AIで検知する（インカメラ：目を閉じている・よそ見・顔が見えない・スマホ／アウトカメラ：信号の色。信号は、地図で前方150m以内に信号機があるときだけ調べる）</label>
     <div class="cam-box">
       <div id="cam-wrap" class="cam-wrap"><video id="cam-video" playsinline muted></video><canvas id="cam-ov"></canvas></div>
@@ -229,8 +230,12 @@
 
   <section class="card">
     <h2>速度（検証用）</h2>
-    <div class="big"><div class="label">速度（GPS）</div>
-      <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
+    <div class="speeds">
+      <div class="big"><div class="label">速度（GPS）</div>
+        <div><span id="v-gps" class="value">—</span><span class="unit">km/h</span></div></div>
+      <div class="big"><div class="label">速度（センサーで補正）</div>
+        <div><span id="v-fz" class="value">—</span><span class="unit">km/h</span></div></div>
+    </div>
     <div id="state" class="state">未計測</div>
     <dl class="facts">
       <dt>緯度・経度</dt><dd id="f-pos">—</dd>
@@ -239,7 +244,12 @@
       <dt>更新の間隔</dt><dd id="f-int">—</dd>
       <dt>受信回数／経過時間</dt><dd id="f-count">—</dd>
       <dt>3秒以上の途切れ</dt><dd id="f-gap">—</dd>
+      <dt>ジャイロ・加速度</dt><dd id="f-sens">—</dd>
+      <dt>進む向き（ジャイロとGPSを合成）</dt><dd id="f-fhdg">—</dd>
+      <dt>止まっているか（センサー／カメラ）</dt><dd id="f-still">—</dd>
+      <dt>位置の補正の大きさ</dt><dd id="f-fpos">—</dd>
     </dl>
+    <p class="note">「センサーで補正」は、ジャイロ・加速度センサー・カメラを組み合わせた値です（管理者の「判定・警告の条件」で使うかを選べます）。使うときは、予告・緊急警告・停止の判定にこの値を使います。</p>
   </section>
 
   <section class="card">
@@ -288,6 +298,7 @@
       <dl class="facts">
         <dt>時刻</dt><dd id="rp-clock">—</dd>
         <dt>速度（GPS）</dt><dd id="rp-speedv">—</dd>
+        <dt>速度（センサーで補正）</dt><dd id="rp-fz">—</dd>
         <dt>状態</dt><dd id="rp-state">—</dd>
         <dt>位置の誤差</dt><dd id="rp-acc">—</dd>
       </dl>
@@ -335,6 +346,7 @@
       <label>停止判定：時速 <input id="cfg-stop-speed" type="number" min="0" step="0.5"> km 以下が</label>
       <label>停止判定：<input id="cfg-stop-sec" type="number" min="0" step="0.5"> 秒以上続く</label>
       <label>進入方角との差が <input id="cfg-heading" type="number" min="5" max="180" step="5"> 度以内なら対象</label>
+      <label><input id="cfg-fuse" type="checkbox" checked style="width:auto"> センサー（ジャイロ・加速度・カメラ）で位置・速度・向きを補う</label>
     </div>
     <div class="buttons" style="margin-top:8px"><button id="btn-cfg-reset">初期値に戻す</button></div>
     <p class="note">初期値は要件定義のとおりです。変更は次の運行から使われ、この端末に保存されます（本番のアプリでは運行管理者だけが変更できる想定です。この検証ページにはパスワードはありません）。</p>
@@ -469,7 +481,10 @@ function onFix(p) {
   if (fix.spd != null) S.gpsSpeedSeen = true;
 
   // 停止の判定：端末の速度があればそれを使い、なければ計算した速度を使う
-  const judge = fix.spd != null ? kmh(fix.spd) : kmh(win);
+  const raw = fix.spd != null ? kmh(fix.spd) : kmh(win);
+  // センサーで補う（使う設定のとき）。判定・停止の一覧には補正後の値を使う
+  const fz = fuseOn() ? fuse(fix, raw) : null;
+  const judge = fz ? fz.kmh : raw;
   const th = { speed: settings().stopSpeed, sec: settings().stopSec };
   S.lastWall = Date.now();
   let state = "—";
@@ -487,9 +502,11 @@ function onFix(p) {
 
   const row = { time: new Date(fix.t).toISOString(), local: hms(fix.t), sec: (fix.t - S.startT) / 1000,
     lat: fix.lat, lon: fix.lon, acc: fix.acc, alt: fix.alt, hdg: fix.hdg,
-    gps: kmh(fix.spd), win: kmh(win), inst: kmh(inst), dt, state };
+    gps: kmh(fix.spd), win: kmh(win), inst: kmh(inst), dt, state,
+    fz: fz ? fz.kmh : null, flat: fz ? fz.fix.lat : null, flon: fz ? fz.fix.lon : null, fhdg: fz ? fz.fix.hdg : null,
+    still: fz ? fz.still : null, camStill: fz ? fz.camStill : null };
   S.rows.push(row);
-  judgeFix(fix, judge);
+  judgeFix(fz ? fz.fix : fix, judge);
   render(row, fix);
 }
 
@@ -534,7 +551,7 @@ function judgeFix(fix, spdKmh) {
   const rt = curRoute();
   if (!rt || !rt.points.length) { showNext(null, rt); return; }
   const C = { ...JUDGE, ...settings(), ...(rt.judge || {}) };   // ルートの judge で、その路線だけ条件を変えられる
-  const hdgCalc = headingBack(C.HEAD_BACK_M), hdgNow = hdgCalc != null ? hdgCalc : fix.hdg;
+  const hdgCalc = fix.fused || fix.dr ? fix.hdg : headingBack(C.HEAD_BACK_M), hdgNow = hdgCalc != null ? hdgCalc : fix.hdg;
   let nearest = null;
   rt.points.forEach((p, idx) => {
     const d = dist(fix, p);
@@ -870,6 +887,11 @@ function render(row, fix) {
   $("f-int").textContent = row.dt == null ? "—" : row.dt.toFixed(2) + " 秒";
   $("f-count").textContent = S.rows.length + " 回／" + row.sec.toFixed(0) + " 秒";
   $("f-gap").textContent = S.gaps + " 回";
+  $("v-fz").textContent = row.fz == null ? "—" : row.fz.toFixed(1);
+  $("f-sens").textContent = !fuseOn() ? "使っていません" : SENS.has ? `使っています（揺れ ${SENS.accSd == null ? "—" : SENS.accSd.toFixed(2)} m/s²、回転 ${SENS.yawRate.toFixed(1)} 度/秒）` : "動きのセンサーの値が届いていません";
+  $("f-fhdg").textContent = row.fhdg == null ? "—" : Math.round(row.fhdg) + "°";
+  $("f-still").textContent = row.still == null ? "—" : `${SENS.has ? (SENS.still ? "センサー：止まっている" : "センサー：動いている") : "センサー：—"}／${SENS.camDiff == null ? "カメラ：使っていない" : (SENS.camStill ? "カメラ：止まっている" : "カメラ：動いている") + `（映像の変化 ${SENS.camDiff.toFixed(1)}）`}`;
+  $("f-fpos").textContent = row.flat == null ? "—" : `約 ${dist(row, { lat: row.flat, lon: row.flon }).toFixed(1)} m`;
 
   const tr = document.createElement("tr");
   tr.innerHTML = `<td>${row.local}</td><td>${f1(row.acc)}</td><td>${f1(row.gps)}</td><td>${row.dt == null ? "" : row.dt.toFixed(2)}</td>`;
@@ -941,7 +963,7 @@ function start() {
   if (!curRoute()) { showMsg("運行を開始できません。路線を選んでください。"); return; }
   if (!window.isSecureContext) { showPerm("insecure"); return; }
   if (!("geolocation" in navigator)) { showPerm("noapi"); return; }
-  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false); camBegin(); ensureSignals(curRoute());
+  setAddMode(false); reset(); setRunning(true); keepAwake(); unlockVoice(); watchGps(true); beginRun(false); camBegin(); ensureSignals(curRoute()); sensStart();
   showMsg("位置を受信しています…（屋内では時間がかかることがあります）");
   S.watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   setTimeout(checkPermission, 1500);
@@ -951,7 +973,7 @@ function stop() {
   if (S.simTimer) clearInterval(S.simTimer);
   S.watchId = null; S.simTimer = null;
   if (S.wakeLock) { S.wakeLock.release().catch(() => {}); S.wakeLock = null; }
-  watchGps(false); setRunning(false);
+  watchGps(false); setRunning(false); sensStop();
   camFinish().then(() => saveRun(true));   // 録画中の映像を片付けてから、運行の記録を保存する
 }
 
@@ -963,7 +985,7 @@ function simulate() {
   if (!pr) { setRunning(false); watchGps(false); showMsg("この路線には模擬データがありません（模擬1〜3の路線を選んでください）。"); return; }
   // 地点の位置と走る道を合わせるため、用意した内容に戻して使う
   const ri = RT.routes.findIndex(r => r.id === pr.id); RT.routes[ri] = presetCopy(pr);
-  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true); beginRun(true); camBegin();
+  RT.cur = pr.id; saveRoutes(); renderRoute(); drawPoints(true); beginRun(true); camBegin(); sensStart();
   const path = pr.sim.path.map(([lat, lon]) => ({ lat, lon }));
   const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + dist(path[i - 1], path[i]));
   const total = cum[cum.length - 1];
@@ -1030,17 +1052,19 @@ function saveJudgeCsv() {
 
 // 位置の記録のCSV（選んだ運行、または今の運行）
 function saveTrackCsv() {
-  const head = ["時刻", "緯度", "経度", "誤差m", "GPS速度kmh", "計算速度kmh_3秒", "状態"];
+  const head = ["時刻", "緯度", "経度", "誤差m", "GPS速度kmh", "計算速度kmh_3秒", "状態", "補正後の速度kmh", "補正後の緯度", "補正後の経度", "合成した向き", "止まっている（センサー）", "止まっている（カメラ）", "推定で進めた位置"];
   const st = { stop: "停止", slow: "減速", move: "走行" };
   download(`位置_${runStamp()}.csv`, [head.join(",")].concat(viewing().track.map(r => [new Date(r.t).toLocaleString("ja-JP", { hour12: false }),
-    f6(r.lat), f6(r.lon), f1(r.acc), f1(r.gps), f1(r.win), st[r.state] || ""].map(csvCell).join(","))));
+    f6(r.lat), f6(r.lon), f1(r.acc), f1(r.gps), f1(r.win), st[r.state] || "", f1(r.fz), r.flat == null ? "" : f6(r.flat), r.flon == null ? "" : f6(r.flon),
+    r.fhdg == null ? "" : Math.round(r.fhdg), r.still == null ? "" : r.still ? "はい" : "いいえ", r.camStill == null ? "" : r.camStill ? "はい" : "いいえ", r.dr ? "はい" : ""].map(csvCell).join(","))));
 }
 
 // ---- 運行の記録（運行開始〜運行終了を、この端末のブラウザの IndexedDB に保存） ----
 const RUNS = { db: null, cur: null, timer: null, list: [], view: null };
 const KEEP_DAYS = 90;   // 保存から90日を過ぎた記録は削除する（要件定義 AC-11）
 const CLIP_KEEP_DAYS = 30;   // 映像は30日で削除する（要件定義 AC-14）
-const trackRow = r => ({ t: Date.parse(r.time), lat: r.lat, lon: r.lon, acc: r.acc, gps: r.gps, win: r.win, state: r.state });
+const trackRow = r => ({ t: Date.parse(r.time), lat: r.lat, lon: r.lon, acc: r.acc, gps: r.gps, win: r.win, state: r.state,
+  fz: r.fz, flat: r.flat, flon: r.flon, fhdg: r.fhdg, still: r.still, camStill: r.camStill, dr: r.dr });
 function runDb() {
   if (RUNS.db) return Promise.resolve(RUNS.db);
   return new Promise((res, rej) => {
@@ -1221,6 +1245,7 @@ function replaySeek(sec) {
   $("rp-time").textContent = `${mmss(RP.t)} / ${mmss(RP.dur)}`;
   $("rp-clock").textContent = hms(r.t);
   $("rp-speedv").textContent = r.gps == null ? "—" : r.gps.toFixed(1) + " km/h";
+  $("rp-fz").textContent = r.fz == null ? "—" : r.fz.toFixed(1) + " km/h" + (r.still ? "（止まっている）" : "") + (r.dr ? "（GPSが途切れ、推定で進めた位置）" : "");
   $("rp-state").textContent = { stop: "停止中", slow: "減速中", move: "走行中" }[r.state] || "—";
   $("rp-acc").textContent = r.acc == null ? "—" : "±" + r.acc.toFixed(1) + " m";
   // 時刻Tまでに起きた出来事：通過した地点の印、直近の出来事の表示、一覧の強調
@@ -1297,7 +1322,21 @@ function camUse(face) {
   });
   return CAM.queue;
 }
-function camBegin() { CAM.passes.clear(); if (camOn()) camUse("user"); else camState("カメラは使っていません"); }
+function camBegin() {
+  CAM.passes.clear();
+  if (!camOn()) camState("カメラは使っていません");
+  else if ($("cam-in").checked) camUse("user");
+  else camState("右左折地点の100m手前でアウトカメラを起動します");
+}
+// 右左折が終わったら：カメラをオフにする（設定で選んだときはインカメラに切り替える）
+function camRest() { if (camOn() && $("cam-in").checked) return camUse("user"); return camOff(); }
+function camOff() {
+  CAM.queue = CAM.queue.then(() => {
+    camStopStream(); aiStop(); aiMsg("");
+    if (S.running) camState("カメラはオフです（次の右左折地点の100m手前で起動します）");
+  });
+  return CAM.queue;
+}
 // 予告が出たら：アウトカメラに切り替えて録画を始める（地点が重なるときは、録画をつなげて1本にする）
 function camPassStart(id) {
   if (!camOn()) return;
@@ -1321,7 +1360,7 @@ function camPassEnd(id, info) {
   CAM.passes.set(id, info || { result: null });
   if ([...CAM.passes.values()].some(v => v === null)) return;   // まだ判定中の地点がある
   const done = [...CAM.passes.values()]; CAM.passes.clear();
-  camStopRec(done.filter(v => v.result === "非停止")).then(() => camUse("user"));
+  camStopRec(done.filter(v => v.result === "非停止")).then(() => camRest());
 }
 function camStopRec(ngList) {
   const rec = CAM.rec; CAM.rec = null;
@@ -1607,6 +1646,130 @@ function aiBadges() {
   el.innerHTML = out.join("");
 }
 
+// ---- センサーで位置・速度・向きを補う（ジャイロ・加速度センサー・カメラ） ----
+//  ① 向き：ジャイロの回転（重力の向きを基準にした左右の回転）を積み重ね、速く走っているときはGPSの進む向きに少しずつ寄せる。
+//     低速や停車中でも向きが安定し、右左折の瞬間をすぐ捉える。スマホの置き方の向きには左右されない
+//  ② 止まっているか：加速度の揺れと回転が小さい状態が続く（センサー）か、前方の映像がほとんど変わらない（カメラ）とき、
+//     GPSの速度が低ければ速度を0とみなす（停車中にGPSの速度が0.5〜1.5km/hほど揺れるのを抑える）
+//  ③ 位置：前の位置から速度と向きで予測した位置と、GPSの位置を、誤差の大きさで重み付けして合わせる。
+//     GPSが途切れたときは、直前の速度と向きで最大8秒まで位置を進めて判定を続ける
+const FZ = {
+  GPS_HDG_MIN: 3.0,   // 秒速この値（約11km/h）以上なら、GPSの進む向きでジャイロの向きを直す
+  HDG_GAIN: 0.25,     // 1回の受信で、GPSの向きにどれだけ寄せるか（0〜1）
+  STILL_ACC: 0.25,    // 加速度の揺れ（1秒間の標準偏差、m/s²）がこの値未満で…
+  STILL_GYRO: 3,      // …回転がこの値未満（度/秒）の状態が
+  STILL_SEC: 0.8,     // この秒数続いたら「止まっている」
+  STILL_GPS_KMH: 6,   // GPSの速度がこの値未満のときだけ、止まっていれば速度を0とみなす
+  CAM_STILL: 4,       // 前方の映像の変化（0〜255）がこの値未満の状態が1秒続いたら「止まっている」
+  POS_Q: 2.0,         // 予測した位置の不確かさの増え方（m/秒）
+  DR_MAX_SEC: 8,      // GPSが途切れたとき、推定で位置を進める最大の秒数
+  SPD_EMA: 0.5,       // 速度をならす強さ（1回の受信で新しい値にどれだけ寄せるか）
+};
+const SENS = { has: false, g: null, buf: [], gyroBuf: [], yawRate: 0, bias: 0, biasN: 0, hdg: null, lastT: 0, still: false, stillSince: 0, accSd: null,
+  camDiff: null, camStill: false, camStillSince: 0, camPrev: null, camTimer: null, pos: null, var: 0, spd: null, lastWallFix: 0, drTimer: null };
+const fuseOn = () => $("cfg-fuse").checked;
+function onMotion(e) {
+  const ag = e.accelerationIncludingGravity, rr = e.rotationRate;
+  if (!ag || ag.x == null) return;
+  SENS.has = true;
+  const now = performance.now(), dt = SENS.lastT ? Math.min(0.2, (now - SENS.lastT) / 1000) : 0; SENS.lastT = now;
+  const a = [ag.x, ag.y, ag.z];
+  SENS.g = SENS.g ? SENS.g.map((v, i) => v * 0.92 + a[i] * 0.08) : a;   // 重力の向き（ゆっくり変わる成分）
+  const gn = Math.hypot(...SENS.g) || 9.8, up = SENS.g.map(v => v / gn);
+  const lin = e.acceleration && e.acceleration.x != null ? Math.hypot(e.acceleration.x, e.acceleration.y, e.acceleration.z)
+    : Math.hypot(a[0] - SENS.g[0], a[1] - SENS.g[1], a[2] - SENS.g[2]);
+  // rotationRate は、alpha＝z軸、beta＝x軸、gamma＝y軸のまわりの回転（度/秒）
+  const w = rr && rr.alpha != null ? [rr.beta || 0, rr.gamma || 0, rr.alpha || 0] : [0, 0, 0];
+  const yaw = w[0] * up[0] + w[1] * up[1] + w[2] * up[2];   // 上向きの軸のまわりの回転（＋は左回り）
+  const t = Date.now();
+  SENS.buf.push([t, lin]); SENS.gyroBuf.push([t, Math.hypot(...w)]);
+  while (SENS.buf.length && t - SENS.buf[0][0] > 1000) SENS.buf.shift();
+  while (SENS.gyroBuf.length && t - SENS.gyroBuf[0][0] > 1000) SENS.gyroBuf.shift();
+  const m = SENS.buf.reduce((x, b) => x + b[1], 0) / SENS.buf.length;
+  SENS.accSd = Math.sqrt(SENS.buf.reduce((x, b) => x + (b[1] - m) ** 2, 0) / SENS.buf.length);
+  const quiet = SENS.accSd < FZ.STILL_ACC && Math.max(...SENS.gyroBuf.map(b => b[1])) < FZ.STILL_GYRO;
+  if (quiet) { if (!SENS.stillSince) SENS.stillSince = t; } else SENS.stillSince = 0;
+  SENS.still = !!SENS.stillSince && t - SENS.stillSince >= FZ.STILL_SEC * 1000;
+  // 止まっている間に、ジャイロのずれ（回っていないのに出る値）を測って差し引く
+  if (SENS.still) { SENS.bias = (SENS.bias * SENS.biasN + yaw) / (SENS.biasN + 1); SENS.biasN = Math.min(SENS.biasN + 1, 500); }
+  SENS.yawRate = yaw - SENS.bias;
+  if (SENS.hdg != null && dt > 0) SENS.hdg = ((SENS.hdg - SENS.yawRate * dt) % 360 + 360) % 360;   // 向きは右回りが＋
+}
+// 前方の映像の変化：画面の下半分（道路）を小さくして、前のコマとの明るさの差の平均を求める
+const camMotionCv = document.createElement("canvas");
+function camMotionTick() {
+  const v = $("cam-video");
+  if (!CAM.stream || CAM.face !== "environment" || v.readyState < 2 || !v.videoWidth) { SENS.camDiff = null; SENS.camPrev = null; SENS.camStillSince = 0; return; }
+  const w = 64, h = 18; camMotionCv.width = w; camMotionCv.height = h;
+  const g = camMotionCv.getContext("2d", { willReadFrequently: true });
+  g.drawImage(v, 0, v.videoHeight * 0.5, v.videoWidth, v.videoHeight * 0.45, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) gray[j] = (px[i] + px[i + 1] + px[i + 2]) / 3;
+  if (SENS.camPrev) {
+    let d = 0; for (let j = 0; j < gray.length; j++) d += Math.abs(gray[j] - SENS.camPrev[j]);
+    SENS.camDiff = d / gray.length;
+    const t = Date.now();
+    if (SENS.camDiff < FZ.CAM_STILL) { if (!SENS.camStillSince) SENS.camStillSince = t; } else SENS.camStillSince = 0;
+    SENS.camStill = !!SENS.camStillSince && t - SENS.camStillSince >= 1000;
+  }
+  SENS.camPrev = gray;
+}
+function sensStart() {
+  Object.assign(SENS, { has: false, g: null, buf: [], gyroBuf: [], yawRate: 0, bias: 0, biasN: 0, hdg: null, lastT: 0, still: false, stillSince: 0, accSd: null,
+    camDiff: null, camStill: false, camStillSince: 0, camPrev: null, pos: null, var: 0, spd: null, lastWallFix: 0 });
+  if (window.DeviceMotionEvent) {
+    // iPhone は許可が要る（ボタンを押した流れの中で頼む）。Android はそのまま使える
+    if (typeof DeviceMotionEvent.requestPermission === "function") DeviceMotionEvent.requestPermission().catch(() => {});
+    window.addEventListener("devicemotion", onMotion);
+  }
+  clearInterval(SENS.camTimer); SENS.camTimer = setInterval(camMotionTick, 250);
+  clearInterval(SENS.drTimer); SENS.drTimer = setInterval(deadReckon, 1000);
+}
+function sensStop() {
+  window.removeEventListener("devicemotion", onMotion);
+  clearInterval(SENS.camTimer); clearInterval(SENS.drTimer); SENS.camTimer = SENS.drTimer = null; SENS.camDiff = null;
+}
+// GPSを1回受け取るたびに、向き・速度・位置を補う
+function fuse(fix, rawKmh) {
+  const course = fix.spd != null && fix.spd >= FZ.GPS_HDG_MIN ? (fix.hdg != null ? fix.hdg : headingBack(JUDGE.HEAD_BACK_M)) : null;
+  if (course != null) SENS.hdg = SENS.hdg == null || !SENS.has ? course : (SENS.hdg + FZ.HDG_GAIN * turnDiff(SENS.hdg, course) + 360) % 360;
+  const camStill = SENS.camDiff != null ? SENS.camStill : null;
+  const still = (SENS.has && SENS.still) || camStill === true;
+  let kmhF = rawKmh;
+  if (rawKmh != null) { SENS.spd = SENS.spd == null ? rawKmh : SENS.spd + FZ.SPD_EMA * (rawKmh - SENS.spd); kmhF = SENS.spd; }
+  if (still && (rawKmh == null || rawKmh < FZ.STILL_GPS_KMH)) { kmhF = 0; SENS.spd = 0; }
+  const pos = fusePos(fix, kmhF, fix.t);
+  SENS.lastWallFix = Date.now();
+  const hdg = SENS.hdg != null ? SENS.hdg : (headingBack(JUDGE.HEAD_BACK_M) ?? fix.hdg);
+  return { fix: { ...fix, lat: pos.lat, lon: pos.lon, spd: kmhF == null ? null : kmhF / 3.6, hdg, fused: true }, kmh: kmhF, still, camStill };
+}
+function fusePos(fix, kmhF, t) {
+  const acc = Math.max(3, fix.acc || 10);
+  if (!SENS.pos) { SENS.pos = { lat: fix.lat, lon: fix.lon, t }; SENS.var = acc * acc; return SENS.pos; }
+  const dt = Math.max(0, (t - SENS.pos.t) / 1000);
+  const pred = SENS.hdg != null && kmhF ? dest(SENS.pos, SENS.hdg, kmhF / 3.6 * dt) : SENS.pos;
+  SENS.var += (FZ.POS_Q * dt) ** 2 + 1;
+  const K = SENS.var / (SENS.var + acc * acc);   // GPSの誤差が小さいほど、GPSの位置に寄せる
+  SENS.pos = { lat: pred.lat + K * (fix.lat - pred.lat), lon: pred.lon + K * (fix.lon - pred.lon), t };
+  SENS.var = (1 - K) * SENS.var;
+  return SENS.pos;
+}
+// GPSが途切れている間（1.5〜8秒）は、直前の速度と向きで位置を進め、判定を続ける
+function deadReckon() {
+  if (!fuseOn() || !S.running || !SENS.pos || !SENS.lastWallFix) return;
+  const gap = Date.now() - SENS.lastWallFix;
+  if (gap < 1500 || gap > FZ.DR_MAX_SEC * 1000 || !SENS.spd || SENS.hdg == null) return;
+  const kmhNow = SENS.has && SENS.still ? 0 : SENS.spd;
+  SENS.pos = { ...dest(SENS.pos, SENS.hdg, kmhNow / 3.6), t: SENS.pos.t + 1000 };
+  SENS.var += FZ.POS_Q ** 2;
+  const drFix = { t: SENS.pos.t, lat: SENS.pos.lat, lon: SENS.pos.lon, acc: Math.sqrt(SENS.var), spd: kmhNow / 3.6, hdg: SENS.hdg, dr: true };
+  S.rows.push({ time: new Date(drFix.t).toISOString(), local: hms(drFix.t), sec: (drFix.t - S.startT) / 1000, lat: drFix.lat, lon: drFix.lon, acc: null,
+    gps: null, win: null, state: kmhNow > 0 ? "move" : "stop", fz: kmhNow, flat: drFix.lat, flon: drFix.lon, fhdg: SENS.hdg, still: SENS.still, camStill: null, dr: true });
+  judgeFix(drFix, kmhNow);
+  if (S.marker) S.marker.setLatLng([drFix.lat, drFix.lon]);
+  $("f-fpos").textContent = `GPSが途切れています。推定で位置を進めています（${Math.round(gap / 1000)}秒）`;
+}
+
 // ---- 環境の確認 ----
 // 位置情報の許可の状態に合わせて案内を出す（許可済みなら消す、ブロックなら直し方を出す）
 async function checkPermission() {
@@ -1656,7 +1819,12 @@ $("ai-on").addEventListener("change", e => {
 $("cam-on").addEventListener("change", e => {
   try { localStorage.setItem("gps-cam", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
   if (!S.running) return;
-  if (e.target.checked) camUse("user"); else { camFinish(); camState("カメラは使っていません"); }
+  if (e.target.checked) camBegin(); else { camFinish(); camState("カメラは使っていません"); }
+});
+try { const v = localStorage.getItem("gps-cam-in"); if (v != null) $("cam-in").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
+$("cam-in").addEventListener("change", e => {
+  try { localStorage.setItem("gps-cam-in", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ }
+  if (S.running && camOn() && !CAM.rec && !CAM.passes.size) { if (e.target.checked) camUse("user"); else camOff(); }
 });
 $("btn-runs-export").onclick = () => exportRuns(RUNS.list);
 $("run-file").onchange = e => { const fs = [...e.target.files]; if (fs.length) importRuns(fs); e.target.value = ""; };
@@ -1667,6 +1835,8 @@ $("rp-events").addEventListener("click", e => { const tr = e.target.closest("tr[
 $("rp-marks").addEventListener("click", e => { const m = e.target.closest("span[data-i]"); if (m) jumpTo(+m.dataset.i); });
 $("alert").onclick = () => { $("alert").hidden = true; };
 Object.values(CFG_IDS).forEach(id => $(id).addEventListener("change", () => { saveSettings(); drawPoints(); }));
+try { const v = localStorage.getItem("gps-fuse"); if (v != null) $("cfg-fuse").checked = v === "1"; } catch (e) { /* 保存できない環境 */ }
+$("cfg-fuse").addEventListener("change", e => { try { localStorage.setItem("gps-fuse", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できない環境 */ } });
 $("btn-cfg-reset").onclick = () => { for (const k in CFG_IDS) $(CFG_IDS[k]).value = DEFAULTS[k]; saveSettings(); drawPoints(); };
 $("route-sel").onchange = e => { RT.cur = e.target.value; saveRoutes(); renderRoute(); drawPoints(true); };
 $("route-name").onchange = e => { const rt = curRoute(); if (rt && e.target.value.trim()) { rt.name = e.target.value.trim(); touch(rt); saveRoutes(); renderRoute(); } };
